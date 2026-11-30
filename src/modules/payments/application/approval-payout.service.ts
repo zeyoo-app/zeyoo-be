@@ -7,6 +7,7 @@ import {
   MetricsUnavailableError,
   PlatformMetricsService,
 } from '@modules/social/social.public';
+import { ParticipationService } from '@modules/perks/perks.public';
 import { ReviewService, SubmissionService } from '@modules/submissions/submissions.public';
 import { EarningsSettlementService, PayoutQuote } from './earnings-settlement.service';
 import { SubmissionSyncResult, ViewTrackingService } from './view-tracking.service';
@@ -41,6 +42,8 @@ export interface ApprovalResult {
   views: number;
   /** The approval stands but paying failed; the brand can pay from the submission. */
   payoutDeferred: boolean;
+  /** Perk campaigns: approval issues a voucher (now, or once the post reaches its views). */
+  reward: 'CASH' | 'PERK';
 }
 
 /**
@@ -62,6 +65,7 @@ export class ApprovalPayoutService {
     private readonly platformMetrics: PlatformMetricsService,
     private readonly settlement: EarningsSettlementService,
     private readonly tracking: ViewTrackingService,
+    private readonly participations: ParticipationService,
   ) {}
 
   /**
@@ -72,6 +76,9 @@ export class ApprovalPayoutService {
     const submission = await this.submissions.withLatestLink(submissionId);
     const campaign = await this.campaigns.requireCampaign(submission.campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
+    if (campaign.kind !== 'CASH') {
+      throw new ConflictException('Perk campaigns reward creators with a perk, not cash.');
+    }
 
     const recorded = await this.metrics.latestByPlatformForCreator(
       campaign.id,
@@ -134,7 +141,44 @@ export class ApprovalPayoutService {
     note?: string,
   ): Promise<ApprovalResult> {
     await this.reviews.review(submissionId, requesterId, { decision: 'APPROVED', note });
+    const submission = await this.submissions.withLatestLink(submissionId);
+    const campaign = await this.campaigns.requireCampaign(submission.campaignId);
+    if (campaign.kind === 'PERK') {
+      return this.recordForPerk(submissionId, requesterId, campaign.currencyCode);
+    }
     return this.recordAndPay(submissionId, requesterId);
+  }
+
+  /**
+   * A Perk approval pays nothing. The review already issued the voucher, or is waiting
+   * for the post's minimum views; reading the views now lets that happen straight away.
+   */
+  private async recordForPerk(
+    submissionId: string,
+    requesterId: string,
+    currencyCode: string,
+  ): Promise<ApprovalResult> {
+    let results: SubmissionSyncResult[] = [];
+    try {
+      ({ results } = await this.tracking.syncSubmission(submissionId, requesterId));
+      await this.participations.recheckViews(submissionId);
+    } catch (error) {
+      // The approval stands; the scheduled pass reads the views and issues the voucher.
+      this.logger.warn(`Reading views for perk ${submissionId} failed: ${String(error)}`);
+    }
+    return {
+      submissionId,
+      results,
+      currencyCode,
+      paidNowMinor: 0,
+      views: results.reduce(
+        (total, result) =>
+          total + (result.outcome.status === 'RECORDED' ? result.outcome.views : 0),
+        0,
+      ),
+      payoutDeferred: false,
+      reward: 'PERK',
+    };
   }
 
   /** Pays an approved creator for the views gained since they were last paid. */
@@ -142,6 +186,9 @@ export class ApprovalPayoutService {
     const submission = await this.submissions.withLatestLink(submissionId);
     const campaign = await this.campaigns.requireCampaign(submission.campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
+    if (campaign.kind !== 'CASH') {
+      throw new ConflictException('Perk campaigns reward creators with a perk, not cash.');
+    }
     if (submission.status !== 'APPROVED') {
       throw new ConflictException('Only an approved submission can be paid.');
     }
@@ -163,6 +210,7 @@ export class ApprovalPayoutService {
         paidNowMinor: paid.creditedNowMinor,
         views: paid.views,
         payoutDeferred: false,
+        reward: 'CASH',
       };
     } catch (error) {
       // An approval is already saved; the brand can pay from the submission later.
@@ -174,6 +222,7 @@ export class ApprovalPayoutService {
         paidNowMinor: 0,
         views: 0,
         payoutDeferred: true,
+        reward: 'CASH',
       };
     }
   }

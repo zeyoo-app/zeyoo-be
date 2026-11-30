@@ -2,5 +2,5 @@
 export { EntitlementsModule } from './entitlements.module';
 export { EntitlementsService } from './services/entitlements.service';
 export type { PlanEntitlements } from './services/entitlements.service';
-export { PLAN_CATALOG, DEFAULT_PLAN_KEY, planDefinition } from './domain/plan-catalog';
+export { PLAN_CATALOG, PERKS_PLAN_KEY, CASH_FEE_BPS, planDefinition } from './domain/plan-catalog';
 export type { PlanDefinition, PlanKey } from './domain/plan-catalog';

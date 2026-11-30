@@ -2,6 +2,7 @@ import { EarningsSettlementService } from './earnings-settlement.service';
 
 const CAMPAIGN = {
   id: 'campaign-1',
+  kind: 'CASH',
   organizationId: 'organization-1',
   currencyCode: 'USD',
   budgetAmount: 100_000,

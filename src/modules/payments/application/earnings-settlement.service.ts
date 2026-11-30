@@ -9,6 +9,7 @@ import { NotificationService } from '@modules/notifications/notifications.public
 import { MetricService } from '@modules/social/social.public';
 import { SubmissionService } from '@modules/submissions/submissions.public';
 import { calculateCreatorEntitlement } from '../domain/earnings-calculator';
+import { cashTermsOf } from '../domain/cash-terms';
 import { Money } from '../domain/money';
 import { FundingService } from './funding.service';
 import { LedgerService } from './ledger.service';
@@ -185,8 +186,8 @@ export class EarningsSettlementService {
     );
     return {
       currencyCode: campaign.currencyCode,
-      rewardType: campaign.rewardType,
-      rewardMinor: campaign.rewardAmount,
+      rewardType: cashTermsOf(campaign).rewardType,
+      rewardMinor: cashTermsOf(campaign).rewardAmount,
       views,
       entitledMinor,
       alreadyPaidMinor,
@@ -289,9 +290,10 @@ export class EarningsSettlementService {
   private entitledMinor(campaign: Campaign, views: number): number {
     const { currencyCode } = campaign;
     const maxPerCreator = campaign.maxRewardPerCreatorAmount;
+    const terms = cashTermsOf(campaign);
     return calculateCreatorEntitlement({
-      rewardType: campaign.rewardType,
-      reward: Money.of(campaign.rewardAmount, currencyCode),
+      rewardType: terms.rewardType,
+      reward: Money.of(terms.rewardAmount, currencyCode),
       views,
       maxPerCreator: maxPerCreator === null ? null : Money.of(maxPerCreator, currencyCode),
     }).amountMinor;
@@ -300,7 +302,7 @@ export class EarningsSettlementService {
   // Nothing beyond the budget can be paid, and nothing beyond what was funded.
   private async spendableMinor(campaign: Campaign): Promise<number> {
     const fundedMinor = await this.funding.totalSucceededMinor(campaign.id);
-    return Math.min(campaign.budgetAmount, fundedMinor);
+    return Math.min(cashTermsOf(campaign).budgetAmount, fundedMinor);
   }
 
   private async accruedByCreator(campaignId: string): Promise<Map<string, number>> {

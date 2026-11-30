@@ -40,6 +40,12 @@ export class BillingWebhookController {
       await this.billing.saveCard(event.organizationId, event.setupIntentId);
     } else if (event.kind === 'SUBSCRIPTION_CANCELED') {
       await this.billing.cancelByStripeId(event.stripeSubscriptionId);
+    } else if (event.kind === 'SUBSCRIPTION_STATE_CHANGED') {
+      await this.billing.applyState(event.stripeSubscriptionId, event.state);
+    } else if (event.kind === 'INVOICE_PAID') {
+      await this.billing.recordInvoicePaid(event);
+    } else if (event.kind === 'INVOICE_PAYMENT_FAILED') {
+      await this.billing.notifyPaymentFailed(event.stripeSubscriptionId);
     }
   }
 }

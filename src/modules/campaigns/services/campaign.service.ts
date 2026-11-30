@@ -2,14 +2,22 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Campaign } from '@prisma/client';
+import { Campaign, CampaignPerk, Prisma } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
+import { distanceKm, type LatLng } from '@platform/geo';
 import { EntitlementsService } from '@modules/entitlements/entitlements.public';
-import { OrganizationService } from '@modules/iam/iam.public';
+import {
+  OrganizationService,
+  STORE_FIELDS,
+  toStoreLocation,
+  type StoreLocation,
+} from '@modules/iam/iam.public';
 import { CreateCampaignDto, UpdateCampaignDto } from '../dto/campaign.dto';
 import { CategoryService } from './category.service';
 
@@ -28,11 +36,25 @@ const LIVE_EDITABLE = new Set([
   'endDate',
 ]);
 
+/** What may change on a live Perk campaign's perk: only more of it can be offered. */
+const LIVE_EDITABLE_PERK = new Set(['quantity']);
+
+const CASH_TERMS = ['currencyCode', 'budgetAmount', 'rewardType', 'rewardAmount'] as const;
+
+/** Statuses in which creators can see the campaign and its terms are fixed. */
+const LIVE_STATUSES = new Set(['PUBLISHED', 'PAUSED']);
+
+/** Perk campaigns have no money terms; they are stored in USD for display only. */
+const PERK_CURRENCY = 'USD';
+
 /** Runs after a campaign closes; `closedByUserId` is the brand member or staff who closed it. */
 export type CampaignClosedListener = (campaign: Campaign, closedByUserId: string) => Promise<void>;
 
+/** A campaign with its perk (null for Cash campaigns). */
+export type CampaignWithPerk = Campaign & { perk: CampaignPerk | null };
+
 /** A campaign as its brand's team sees it, with its submission counts. */
-export type CampaignWithCounts = Campaign & SubmissionCounts;
+export type CampaignWithCounts = CampaignWithPerk & SubmissionCounts;
 
 interface SubmissionCounts {
   submissionCount: number;
@@ -40,10 +62,58 @@ interface SubmissionCounts {
   pendingSubmissionCount: number;
 }
 
-/** A campaign with the name of the brand that runs it, which creators are shown. */
-export type CampaignWithBrand = Campaign & { organization: { name: string } };
+/**
+ * A campaign with the brand that runs it, as creators see it: the brand's name and, for
+ * Perk campaigns, the store where the perk is used.
+ */
+export type CampaignWithBrand = CampaignWithPerk & {
+  organization: { name: string; logoUrl: string | null };
+  store: StoreLocation | null;
+};
 
-const BRAND_NAME = { organization: { select: { name: true } } } as const;
+/** A campaign in a creator's Discover feed. */
+export type DiscoverCampaign = CampaignWithBrand & {
+  /** Distance from the creator to the store; null for Cash campaigns or without a location. */
+  distanceKm: number | null;
+  /** Perks still available to join; null for Cash campaigns. */
+  spotsLeft: number | null;
+};
+
+export interface DiscoverOptions {
+  kind: 'ALL' | 'CASH' | 'PERK';
+  sort: 'NEWEST' | 'NEAREST';
+  location: LatLng | null;
+}
+
+const WITH_BRAND = {
+  perk: true,
+  organization: { select: { name: true, logoUrl: true, ...STORE_FIELDS } },
+} as const;
+
+type CampaignWithOrganization = Prisma.CampaignGetPayload<{ include: typeof WITH_BRAND }>;
+
+function toBrandView(campaign: CampaignWithOrganization): CampaignWithBrand {
+  const { organization, ...rest } = campaign;
+  return {
+    ...rest,
+    organization: { name: organization.name, logoUrl: organization.logoUrl },
+    store: campaign.kind === 'PERK' ? toStoreLocation(organization) : null,
+  };
+}
+
+/** Thrown when a Perk campaign is published without an active Zeyoo Perks plan. */
+export class PerksSubscriptionRequiredException extends HttpException {
+  constructor() {
+    super(
+      {
+        statusCode: HttpStatus.PAYMENT_REQUIRED,
+        code: 'PERKS_SUBSCRIPTION_REQUIRED',
+        message: 'Subscribe to Zeyoo Perks to publish Perk campaigns.',
+      },
+      HttpStatus.PAYMENT_REQUIRED,
+    );
+  }
+}
 
 @Injectable()
 export class CampaignService {
@@ -64,15 +134,21 @@ export class CampaignService {
   ): Promise<Campaign> {
     await this.organizations.assertMember(organizationId, actingUserId);
     await this.ensureCategoryExists(dto.categoryId);
+    const { perk, startDate = new Date(), ...fields } = dto;
+    this.assertSchedule(startDate, dto.endDate);
     const platforms = [...new Set(dto.platforms ?? (dto.platform ? [dto.platform] : []))];
     return this.prisma.campaign.create({
       data: {
-        ...dto,
+        ...fields,
+        startDate,
+        currencyCode: dto.currencyCode ?? PERK_CURRENCY,
         platform: platforms[0],
         platforms,
         organizationId,
         createdByUserId: actingUserId,
+        ...(dto.kind === 'PERK' && perk ? { perk: { create: perk } } : {}),
       },
+      include: { perk: true },
     });
   }
 
@@ -83,6 +159,7 @@ export class CampaignService {
     await this.organizations.assertMember(organizationId, requesterId);
     const campaigns = await this.prisma.campaign.findMany({
       where: { organizationId },
+      include: { perk: true },
       orderBy: { createdAt: 'desc' },
     });
     return this.withSubmissionCounts(campaigns);
@@ -93,13 +170,14 @@ export class CampaignService {
     campaignId: string,
     requesterId: string,
   ): Promise<CampaignWithBrand | (CampaignWithBrand & SubmissionCounts)> {
-    const campaign = await this.prisma.campaign.findUnique({
+    const found = await this.prisma.campaign.findUnique({
       where: { id: campaignId },
-      include: BRAND_NAME,
+      include: WITH_BRAND,
     });
-    if (!campaign) {
+    if (!found) {
       throw new NotFoundException('Campaign not found.');
     }
+    const campaign = toBrandView(found);
     const isMember = await this.organizations.isMember(campaign.organizationId, requesterId);
     if (isMember) {
       const [withCounts] = await this.withSubmissionCounts([campaign]);
@@ -115,27 +193,107 @@ export class CampaignService {
     throw new ForbiddenException('You do not have access to this campaign.');
   }
 
-  async update(campaignId: string, requesterId: string, dto: UpdateCampaignDto): Promise<Campaign> {
+  async update(
+    campaignId: string,
+    requesterId: string,
+    dto: UpdateCampaignDto,
+  ): Promise<CampaignWithPerk> {
     const campaign = await this.loadManageable(campaignId, requesterId);
+    this.assertTermsMatchKind(campaign, dto);
     this.assertEditable(campaign, dto);
     await this.ensureCategoryExists(dto.categoryId);
-    this.assertSchedule(dto.startDate ?? campaign.startDate, dto.endDate ?? campaign.endDate);
+    const endDate = dto.endDate ?? campaign.endDate;
+    this.assertSchedule(dto.startDate ?? campaign.startDate, endDate);
+    if (campaign.perk) {
+      this.assertRedeemByAfterEnd(dto.perk?.redeemBy ?? campaign.perk.redeemBy, endDate);
+      if (dto.perk?.quantity !== undefined && dto.perk.quantity < campaign.perk.reservedCount) {
+        throw new ConflictException(
+          `${campaign.perk.reservedCount} perks are already claimed; the quantity cannot go below that.`,
+        );
+      }
+    }
+    const { perk, ...fields } = dto;
     const platforms = dto.platforms ?? (dto.platform ? [dto.platform] : undefined);
     return this.prisma.campaign.update({
       where: { id: campaign.id },
-      data: platforms ? { ...dto, platform: platforms[0], platforms } : dto,
+      data: {
+        ...fields,
+        ...(platforms ? { platform: platforms[0], platforms } : {}),
+        ...(perk && campaign.perk ? { perk: { update: perk } } : {}),
+      },
+      include: { perk: true },
     });
   }
 
-  async publish(campaignId: string, requesterId: string): Promise<Campaign> {
+  /**
+   * Takes a draft live. A Cash campaign needs its budget paid in; a Perk campaign needs
+   * its store address and an active Zeyoo Perks plan (402 PERKS_SUBSCRIPTION_REQUIRED
+   * otherwise: the client then offers Subscribe & Publish).
+   */
+  async publish(campaignId: string, requesterId: string): Promise<CampaignWithPerk> {
     const campaign = await this.loadManageable(campaignId, requesterId);
     this.assertDraft(campaign);
-    await this.assertFunded(campaign);
-    await this.assertWithinPlan(campaign);
+    if (campaign.kind === 'CASH') {
+      await this.assertFunded(campaign);
+    } else {
+      await this.assertPerkReady(campaign);
+      const plan = await this.entitlements.forOrganization(campaign.organizationId);
+      if (!plan.canPublishPerks) {
+        throw new PerksSubscriptionRequiredException();
+      }
+    }
     return this.prisma.campaign.update({
       where: { id: campaign.id },
-      data: { status: 'PUBLISHED', publishedAt: new Date() },
+      data: { status: 'PUBLISHED', publishedAt: new Date(), publishRequestedAt: null },
+      include: { perk: true },
     });
+  }
+
+  /**
+   * Records that the company asked to publish a Perk draft while its subscription
+   * payment settles. Checks everything publishing needs except the plan itself; the
+   * campaign goes live in {@link publishPendingPerks} once the plan is active.
+   */
+  async requestPerkPublish(campaignId: string, requesterId: string): Promise<CampaignWithPerk> {
+    const campaign = await this.loadManageable(campaignId, requesterId);
+    this.assertDraft(campaign);
+    if (campaign.kind !== 'PERK') {
+      throw new ConflictException('Only a Perk campaign is published with a subscription.');
+    }
+    await this.assertPerkReady(campaign);
+    return this.prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { publishRequestedAt: new Date() },
+      include: { perk: true },
+    });
+  }
+
+  /** Publishes the Perk drafts the company asked to publish, once its plan is active. */
+  async publishPendingPerks(organizationId: string): Promise<number> {
+    const now = new Date();
+    const { count } = await this.prisma.campaign.updateMany({
+      where: { organizationId, kind: 'PERK', status: 'DRAFT', publishRequestedAt: { not: null } },
+      data: { status: 'PUBLISHED', publishedAt: now, publishRequestedAt: null },
+    });
+    return count;
+  }
+
+  /** The Perks plan lapsed: live Perk campaigns leave Discover and take no new participants. */
+  async pausePerkCampaigns(organizationId: string): Promise<number> {
+    const { count } = await this.prisma.campaign.updateMany({
+      where: { organizationId, kind: 'PERK', status: 'PUBLISHED' },
+      data: { status: 'PAUSED' },
+    });
+    return count;
+  }
+
+  /** The Perks plan is active again: paused Perk campaigns go back live. */
+  async resumePerkCampaigns(organizationId: string): Promise<number> {
+    const { count } = await this.prisma.campaign.updateMany({
+      where: { organizationId, kind: 'PERK', status: 'PAUSED' },
+      data: { status: 'PUBLISHED' },
+    });
+    return count;
   }
 
   async close(campaignId: string, requesterId: string): Promise<Campaign> {
@@ -159,7 +317,7 @@ export class CampaignService {
   }
 
   private async closePublished(campaign: Campaign, closedByUserId: string): Promise<Campaign> {
-    if (campaign.status !== 'PUBLISHED') {
+    if (!LIVE_STATUSES.has(campaign.status)) {
       throw new ConflictException('Only a published campaign can be closed.');
     }
     const closed = await this.prisma.campaign.update({
@@ -177,12 +335,20 @@ export class CampaignService {
     return closed;
   }
 
-  // Every public campaign, plus the invite-only ones this creator has been invited to.
-  discoverFor(creatorUserId: string): Promise<CampaignWithBrand[]> {
-    return this.prisma.campaign.findMany({
-      include: BRAND_NAME,
+  /**
+   * Every live public campaign, plus the invite-only ones this creator has been invited
+   * to, optionally only Cash or only Perks. "Nearest" lists Perk campaigns by distance
+   * to their store first, then the rest (Cash campaigns are online) newest first.
+   */
+  async discoverFor(
+    creatorUserId: string,
+    options: DiscoverOptions = { kind: 'ALL', sort: 'NEWEST', location: null },
+  ): Promise<DiscoverCampaign[]> {
+    const campaigns = await this.prisma.campaign.findMany({
+      include: WITH_BRAND,
       where: {
         status: 'PUBLISHED',
+        ...(options.kind === 'ALL' ? {} : { kind: options.kind }),
         OR: [
           { visibility: 'PUBLIC' },
           { invitations: { some: { creatorUserId, status: 'PENDING' } } },
@@ -190,12 +356,79 @@ export class CampaignService {
       },
       orderBy: { publishedAt: 'desc' },
     });
+    const feed = campaigns.map((found): DiscoverCampaign => {
+      const campaign = toBrandView(found);
+      return {
+        ...campaign,
+        distanceKm:
+          options.location && campaign.store
+            ? Math.round(distanceKm(options.location, campaign.store) * 10) / 10
+            : null,
+        spotsLeft: campaign.perk ? campaign.perk.quantity - campaign.perk.reservedCount : null,
+      };
+    });
+    if (options.sort !== 'NEAREST' || !options.location) {
+      return feed;
+    }
+    const near = feed
+      .filter((campaign) => campaign.distanceKm !== null)
+      .sort((a, b) => (a.distanceKm as number) - (b.distanceKm as number));
+    return [...near, ...feed.filter((campaign) => campaign.distanceKm === null)];
   }
 
   // For trusted inter-module callers (e.g. applications). Performs no access
   // control — the caller is responsible for authorizing the request.
   requireCampaign(campaignId: string): Promise<Campaign> {
     return this.loadOrThrow(campaignId);
+  }
+
+  /** A Perk campaign with its perk and store. For trusted inter-module callers (perks). */
+  async requirePerkCampaign(
+    campaignId: string,
+  ): Promise<CampaignWithBrand & { perk: CampaignPerk }> {
+    const found = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: WITH_BRAND,
+    });
+    if (!found) {
+      throw new NotFoundException('Campaign not found.');
+    }
+    const campaign = toBrandView(found);
+    if (campaign.kind !== 'PERK' || !campaign.perk) {
+      throw new ConflictException('This is not a Perk campaign.');
+    }
+    return { ...campaign, perk: campaign.perk };
+  }
+
+  /**
+   * Takes one of a Perk campaign's spots, inside the caller's transaction. False when
+   * every spot is in use. The count only moves by a conditional update, so two creators
+   * can never take the last spot.
+   */
+  async reserveSpot(tx: Prisma.TransactionClient, campaignId: string): Promise<boolean> {
+    const { count } = await tx.campaignPerk.updateMany({
+      where: { campaignId, reservedCount: { lt: tx.campaignPerk.fields.quantity } },
+      data: { reservedCount: { increment: 1 } },
+    });
+    return count === 1;
+  }
+
+  /** Gives a spot back to a Perk campaign, inside the caller's transaction. */
+  async releaseSpot(tx: Prisma.TransactionClient, campaignId: string): Promise<void> {
+    await tx.campaignPerk.updateMany({
+      where: { campaignId, reservedCount: { gt: 0 } },
+      data: { reservedCount: { decrement: 1 } },
+    });
+  }
+
+  /** Campaigns with their brand and store, as creators see them. No access check. */
+  async findManyWithBrand(campaignIds: string[]): Promise<CampaignWithBrand[]> {
+    if (campaignIds.length === 0) return [];
+    const found = await this.prisma.campaign.findMany({
+      where: { id: { in: campaignIds } },
+      include: WITH_BRAND,
+    });
+    return found.map(toBrandView);
   }
 
   findManyByIds(campaignIds: string[]): Promise<Campaign[]> {
@@ -220,7 +453,7 @@ export class CampaignService {
     return this.prisma.campaign.findMany({ orderBy: { createdAt: 'desc' } });
   }
 
-  private async loadManageable(campaignId: string, requesterId: string): Promise<Campaign> {
+  private async loadManageable(campaignId: string, requesterId: string): Promise<CampaignWithPerk> {
     const campaign = await this.loadOrThrow(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
     return campaign;
@@ -250,8 +483,11 @@ export class CampaignService {
     });
   }
 
-  private async loadOrThrow(campaignId: string): Promise<Campaign> {
-    const campaign = await this.prisma.campaign.findUnique({ where: { id: campaignId } });
+  private async loadOrThrow(campaignId: string): Promise<CampaignWithPerk> {
+    const campaign = await this.prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: { perk: true },
+    });
     if (!campaign) {
       throw new NotFoundException('Campaign not found.');
     }
@@ -269,16 +505,31 @@ export class CampaignService {
    * money, reward, platforms, visibility, start — but its wording, requirements and
    * materials can be corrected, and it can run longer (never shorter).
    */
-  private assertEditable(campaign: Campaign, dto: UpdateCampaignDto): void {
+  private assertEditable(campaign: CampaignWithPerk, dto: UpdateCampaignDto): void {
     if (campaign.status === 'DRAFT') {
       return;
     }
-    if (campaign.status !== 'PUBLISHED') {
+    if (!LIVE_STATUSES.has(campaign.status)) {
       throw new ConflictException('A closed campaign can no longer be edited.');
     }
     const locked = Object.keys(dto).filter(
-      (key) => dto[key as keyof UpdateCampaignDto] !== undefined && !LIVE_EDITABLE.has(key),
+      (key) =>
+        dto[key as keyof UpdateCampaignDto] !== undefined &&
+        key !== 'perk' &&
+        !LIVE_EDITABLE.has(key),
     );
+    if (dto.perk) {
+      for (const [key, value] of Object.entries(dto.perk)) {
+        if (value !== undefined && !LIVE_EDITABLE_PERK.has(key)) locked.push(`perk.${key}`);
+      }
+      if (
+        campaign.perk &&
+        dto.perk.quantity !== undefined &&
+        dto.perk.quantity < campaign.perk.quantity
+      ) {
+        throw new ConflictException('A live campaign can offer more perks, not fewer.');
+      }
+    }
     if (locked.length > 0) {
       throw new ConflictException(
         `A live campaign's terms cannot change (${locked.join(', ')}). Close it and create a new one instead.`,
@@ -286,6 +537,50 @@ export class CampaignService {
     }
     if (dto.endDate && dto.endDate < campaign.endDate) {
       throw new ConflictException('A live campaign can be extended, not shortened.');
+    }
+  }
+
+  /** A Cash campaign keeps its money terms; a Perk campaign has none and stays UGC. */
+  private assertTermsMatchKind(campaign: CampaignWithPerk, dto: UpdateCampaignDto): void {
+    if (campaign.kind === 'CASH') {
+      if (dto.perk) {
+        throw new BadRequestException('Only Perk campaigns have a perk.');
+      }
+      return;
+    }
+    const cash = [...CASH_TERMS, 'maxRewardPerCreatorAmount' as const].filter(
+      (field) => dto[field] !== undefined,
+    );
+    if (cash.length > 0) {
+      throw new BadRequestException(
+        `Perk campaigns have no budget or cash reward (${cash.join(', ')}).`,
+      );
+    }
+    if (dto.contentType && dto.contentType !== 'UGC') {
+      throw new BadRequestException('Perk campaigns are UGC only.');
+    }
+  }
+
+  private assertRedeemByAfterEnd(redeemBy: Date, endDate: Date): void {
+    const day = (date: Date): number =>
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    if (day(redeemBy) < day(endDate)) {
+      throw new BadRequestException(
+        'The redeem-by date must be on or after the campaign end date.',
+      );
+    }
+  }
+
+  /** What a Perk campaign needs before creators can see it, besides the plan. */
+  private async assertPerkReady(campaign: CampaignWithPerk): Promise<void> {
+    if (!campaign.perk) {
+      throw new ConflictException('Add the perk details before publishing.');
+    }
+    const store = await this.organizations.storeLocation(campaign.organizationId);
+    if (!store) {
+      throw new ConflictException(
+        'Add your store address in Business Info first: creators use it to find you and redeem perks.',
+      );
     }
   }
 
@@ -308,27 +603,8 @@ export class CampaignService {
       }),
     ]);
     const paid = (funded._sum.amount ?? 0) - (refunded._sum.amount ?? 0);
-    if (paid < campaign.budgetAmount) {
+    if (paid < (campaign.budgetAmount ?? 0)) {
       throw new ConflictException('Fund the campaign budget before publishing it.');
-    }
-  }
-
-  private async assertWithinPlan(campaign: Campaign): Promise<void> {
-    const plan = await this.entitlements.forOrganization(campaign.organizationId);
-    if (campaign.visibility === 'PRIVATE' && !plan.allowsPrivateCampaigns) {
-      throw new ForbiddenException(
-        'Invite-only campaigns need the Growth or Scale plan. Upgrade from Subscription.',
-      );
-    }
-    if (plan.maxActiveCampaigns !== null) {
-      const live = await this.prisma.campaign.count({
-        where: { organizationId: campaign.organizationId, status: 'PUBLISHED' },
-      });
-      if (live >= plan.maxActiveCampaigns) {
-        throw new ForbiddenException(
-          `Your plan allows ${plan.maxActiveCampaigns} live campaign${plan.maxActiveCampaigns === 1 ? '' : 's'} at a time. Close one or upgrade from Subscription.`,
-        );
-      }
     }
   }
 
@@ -350,12 +626,12 @@ export class CampaignService {
   }
 
   /**
-   * A creator who applied to or submitted for a campaign keeps seeing it after it
+   * A creator who applied to, joined or submitted for a campaign keeps seeing it after it
    * closes, and after accepting an invite-only campaign's invitation: their
    * application, submission and earnings all link back to it.
    */
   private async hasTakenPart(campaignId: string, creatorUserId: string): Promise<boolean> {
-    const [application, submission] = await Promise.all([
+    const [application, submission, participation] = await Promise.all([
       this.prisma.application.findFirst({
         where: { campaignId, creatorUserId },
         select: { id: true },
@@ -364,8 +640,12 @@ export class CampaignService {
         where: { campaignId, creatorUserId },
         select: { id: true },
       }),
+      this.prisma.perkParticipation.findFirst({
+        where: { campaignId, creatorUserId },
+        select: { id: true },
+      }),
     ]);
-    return application !== null || submission !== null;
+    return application !== null || submission !== null || participation !== null;
   }
 
   private isPubliclyVisible(campaign: Campaign): boolean {

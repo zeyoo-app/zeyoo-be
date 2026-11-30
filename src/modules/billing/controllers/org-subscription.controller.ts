@@ -13,7 +13,11 @@ import { Subscription } from '@prisma/client';
 import { CurrentUser, Principal } from '@platform/auth';
 import { Permission, RequirePermission } from '@platform/rbac';
 import { HostedFlowDto, SubscribeDto } from '../dto/subscribe.dto';
-import { BillingService, BrandBillingView } from '../services/billing.service';
+import {
+  BillingActivityEntry,
+  BillingService,
+  BrandBillingView,
+} from '../services/billing.service';
 
 @ApiTags('billing')
 @ApiBearerAuth()
@@ -55,11 +59,20 @@ export class OrgSubscriptionController {
     @CurrentUser() principal: Principal,
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
     @Body() dto: SubscribeDto,
-  ): Promise<{ url: string | null; changed?: boolean }> {
-    return this.billing.startCheckout(organizationId, principal.userId, dto.planKey, dto.client);
+  ): Promise<{ url: string }> {
+    return this.billing.startCheckout(organizationId, principal.userId, dto.client);
   }
 
-  // Ends the paid plan at the end of the period already paid for (back to Starter).
+  // Wallet activity: ledger movements plus Zeyoo Perks plan charges (P21).
+  @Get('billing/activity')
+  activity(
+    @CurrentUser() principal: Principal,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<BillingActivityEntry[]> {
+    return this.billing.getActivity(organizationId, principal.userId);
+  }
+
+  // Ends the Perks plan at the end of the period already paid for.
   @RequirePermission(Permission.OrgManage)
   @HttpCode(HttpStatus.OK)
   @Post('subscription/cancel')

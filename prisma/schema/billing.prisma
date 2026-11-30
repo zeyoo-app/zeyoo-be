@@ -9,6 +9,8 @@ enum SubscriptionStatus {
   CANCELED
 }
 
+// The only paid plan is Zeyoo Perks (USD, monthly), which covers Perk campaigns.
+// Cash campaigns need no plan; Zeyoo takes a flat fee on their budget instead.
 model Plan {
   id            String   @id @default(uuid()) @db.Uuid
   key           String   @unique
@@ -16,13 +18,6 @@ model Plan {
   priceMinor    Int
   currencyCode  String
   stripePriceId String?
-  // The same monthly price in Saudi Riyals (Stripe bills it as a currency option).
-  priceMinorSar Int?
-  // Campaigns that may be live at once; null = unlimited.
-  maxActiveCampaigns     Int?
-  // Fee charged on top of each campaign budget, in basis points (1000 = 10%).
-  platformFeeBps         Int     @default(1000)
-  allowsPrivateCampaigns Boolean @default(false)
   createdAt     DateTime @default(now())
 
   @@map("billing_plans")
@@ -44,14 +39,34 @@ model Subscription {
 }
 
 // The card an organization saved through Stripe Checkout (setup mode). Only the
-// display fields are kept; the card itself never touches this system.
+// display fields and Stripe's ids are kept; the card itself never touches this system.
 model BillingPaymentMethod {
-  id             String   @id @default(uuid()) @db.Uuid
-  organizationId String   @unique @db.Uuid
-  brand          String?
-  last4          String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                    String   @id @default(uuid()) @db.Uuid
+  organizationId        String   @unique @db.Uuid
+  brand                 String?
+  last4                 String
+  // Stripe customer the card is attached to, so the Perks plan can be charged to it
+  // in one tap. Null for cards saved before this existed (they go through Checkout).
+  stripeCustomerId      String?
+  stripePaymentMethodId String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   @@map("billing_payment_methods")
+}
+
+// A paid Stripe invoice for the organization's subscription, shown in the company's
+// wallet activity (the ledger only records campaign money).
+model BillingInvoice {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @db.Uuid
+  stripeInvoiceId String   @unique
+  amountPaid      Int // minor units
+  currencyCode    String
+  description     String
+  paidAt          DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([organizationId])
+  @@map("billing_invoices")
 }

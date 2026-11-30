@@ -106,6 +106,15 @@ export class MembershipService {
     await this.prisma.membership.delete({ where: { id: membership.id } });
   }
 
+  /** The organization's owners, who are told about billing problems. */
+  async ownerUserIds(organizationId: string): Promise<string[]> {
+    const owners = await this.prisma.membership.findMany({
+      where: { organizationId, role: 'OWNER' },
+      select: { userId: true },
+    });
+    return owners.map((owner) => owner.userId);
+  }
+
   async assertOwner(organizationId: string, userId: string): Promise<void> {
     const membership = await this.prisma.membership.findUnique({
       where: { userId_organizationId: { userId, organizationId } },

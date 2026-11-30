@@ -34,6 +34,8 @@ function setup(existingSubmission: Submission | null): {
   };
   const prisma = {
     submission: { findUnique: mocks.findUnique, create: mocks.create, update: mocks.update },
+    // Interactive transactions run against the same mock.
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
   } as unknown as PrismaService;
   const campaigns = {
     requireCampaign: jest.fn().mockResolvedValue({

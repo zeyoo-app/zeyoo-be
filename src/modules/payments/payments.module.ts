@@ -9,6 +9,7 @@ import { EntitlementsModule } from '@modules/entitlements/entitlements.public';
 import { FraudModule } from '@modules/fraud/fraud.public';
 import { IamModule } from '@modules/iam/iam.public';
 import { NotificationsModule } from '@modules/notifications/notifications.public';
+import { PerksModule } from '@modules/perks/perks.public';
 import { SocialModule } from '@modules/social/social.public';
 import { SubmissionsModule } from '@modules/submissions/submissions.public';
 import { EarningsSettlementService } from './application/earnings-settlement.service';
@@ -44,6 +45,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     SocialModule,
     SubmissionsModule,
     NotificationsModule,
+    PerksModule,
   ],
   controllers: [
     CommunitySubmissionsController,

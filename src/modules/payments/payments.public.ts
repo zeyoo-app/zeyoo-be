@@ -6,3 +6,5 @@ export { WithdrawalService } from './application/withdrawal.service';
 export { FundingService } from './application/funding.service';
 export { RefundService } from './application/refund.service';
 export { EarningsSettlementService } from './application/earnings-settlement.service';
+export type { OrganizationLedgerEntryView } from './application/wallet.service';
+export type { FundingQuote } from './application/funding.service';

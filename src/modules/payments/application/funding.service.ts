@@ -22,6 +22,16 @@ export interface FundingStatus {
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
 }
 
+export interface FundingQuote {
+  budgetMinor: number;
+  /** Zeyoo's fee on the budget. */
+  feeMinor: number;
+  feeBps: number;
+  /** Budget plus fee: what the company pays. */
+  totalMinor: number;
+  currencyCode: string;
+}
+
 export interface FundingCreated extends FundingStatus {
   /** Stripe's hosted payment page; null when the payment was settled without it. */
   checkoutUrl: string | null;
@@ -52,9 +62,10 @@ export class FundingService {
     }
     const campaign = await this.campaigns.requireCampaign(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
+    assertCashCampaign(campaign.kind);
 
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
-    const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.platformFeeBps);
+    const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
 
     const bypassStripe = this.config.get('PAYMENTS_BYPASS_STRIPE', { infer: true });
     const checkout = bypassStripe
@@ -62,7 +73,7 @@ export class FundingService {
       : await this.gateway.createFundingCheckout({
           amountMinor,
           feeMinor,
-          feeLabel: `Zeyoo platform fee (${plan.platformFeeBps / 100}%)`,
+          feeLabel: `Zeyoo fee (${plan.cashFeeBps / 100}%)`,
           currencyCode: campaign.currencyCode,
           title: `Fund campaign: ${campaign.title}`,
           successUrl: this.returnUrl(campaignId, client, 'paid'),
@@ -94,7 +105,7 @@ export class FundingService {
   }
 
   /**
-   * Pays a campaign's budget (plus the plan fee) from the brand's wallet instead of a
+   * Pays a Cash campaign's budget (plus Zeyoo's fee) from the brand's wallet instead of a
    * card. Settles at once: the funding is recorded as succeeded, so the campaign can be
    * published straight away.
    */
@@ -108,19 +119,23 @@ export class FundingService {
     }
     const campaign = await this.campaigns.requireCampaign(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
+    assertCashCampaign(campaign.kind);
     if (campaign.currencyCode !== WALLET_CURRENCY) {
       throw new ConflictException(
         `Your wallet holds ${WALLET_CURRENCY}; pay for this ${campaign.currencyCode} campaign by card.`,
       );
     }
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
-    const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.platformFeeBps);
+    const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
 
     return this.walletLock.run(campaign.organizationId, async () => {
-      const balance = await this.ledger.walletBalanceMinor(campaign.organizationId, WALLET_CURRENCY);
+      const balance = await this.ledger.walletBalanceMinor(
+        campaign.organizationId,
+        WALLET_CURRENCY,
+      );
       if (balance < amountMinor + feeMinor) {
         throw new ConflictException(
-          'Your wallet balance does not cover this budget and the platform fee. Add funds or pay by card.',
+          'Your wallet balance does not cover this budget and the Zeyoo fee. Add funds or pay by card.',
         );
       }
       const funding = await this.prisma.campaignFunding.create({
@@ -150,6 +165,26 @@ export class FundingService {
         status: 'SUCCEEDED' as const,
       };
     });
+  }
+
+  /**
+   * What funding the campaign's budget costs: the budget, Zeyoo's fee on it, and the
+   * total due (Fund Campaign screen). Only Cash campaigns have a budget.
+   */
+  async quote(campaignId: string, requesterId: string): Promise<FundingQuote> {
+    const campaign = await this.campaigns.requireCampaign(campaignId);
+    await this.organizations.assertMember(campaign.organizationId, requesterId);
+    assertCashCampaign(campaign.kind);
+    const plan = await this.entitlements.forOrganization(campaign.organizationId);
+    const budgetMinor = campaign.budgetAmount ?? 0;
+    const feeMinor = EntitlementsService.feeMinor(budgetMinor, plan.cashFeeBps);
+    return {
+      budgetMinor,
+      feeMinor,
+      feeBps: plan.cashFeeBps,
+      totalMinor: budgetMinor + feeMinor,
+      currencyCode: campaign.currencyCode,
+    };
   }
 
   async latestForCampaign(campaignId: string, requesterId: string): Promise<FundingStatus | null> {
@@ -223,5 +258,12 @@ export class FundingService {
     return client === 'app'
       ? returnUrl(base, `${AppPaths.brandCampaign(campaignId)}?funding=${outcome}`, 'app')
       : appUrl(base, `/funding/return?campaignId=${campaignId}&client=web&outcome=${outcome}`);
+  }
+}
+
+/** Perk campaigns have no budget: their reward is the in-store perk. */
+function assertCashCampaign(kind: string): void {
+  if (kind !== 'CASH') {
+    throw new ConflictException('Perk campaigns have no budget to fund.');
   }
 }

@@ -365,7 +365,7 @@ export class AdminReadService {
         organizationName: campaign.organization.name,
         status: campaign.status,
         currencyCode: campaign.currencyCode,
-        budgetMinor: campaign.budgetAmount,
+        budgetMinor: campaign.budgetAmount ?? 0,
         fundedMinor: funded,
         paidToCreatorsMinor: paid,
         refundedMinor: refunded,

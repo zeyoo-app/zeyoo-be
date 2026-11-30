@@ -1,12 +1,12 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { Campaign, CampaignStatus, CampaignVisibility } from '@prisma/client';
+import { Campaign, CampaignPerk, CampaignStatus, CampaignVisibility } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import {
   EntitlementsService,
   type PlanEntitlements,
 } from '@modules/entitlements/entitlements.public';
 import { OrganizationService } from '@modules/iam/iam.public';
-import { CampaignService } from './campaign.service';
+import { CampaignService, PerksSubscriptionRequiredException } from './campaign.service';
 import { CategoryService } from './category.service';
 
 interface Mocks {
@@ -20,10 +20,16 @@ interface Mocks {
   fundedSum: jest.Mock;
   liveCount: jest.Mock;
   plan: jest.Mock;
+  store: jest.Mock;
 }
 
-function buildCampaign(overrides: Partial<Campaign> = {}): Campaign {
+type TestCampaign = Campaign & { perk: CampaignPerk | null };
+
+function buildCampaign(overrides: Partial<TestCampaign> = {}): TestCampaign {
   return {
+    kind: 'CASH',
+    perk: null,
+    publishRequestedAt: null,
     id: 'campaign-1',
     organizationId: 'org-1',
     createdByUserId: 'user-1',
@@ -57,16 +63,53 @@ function buildCampaign(overrides: Partial<Campaign> = {}): Campaign {
   };
 }
 
-const STARTER: PlanEntitlements = {
-  planKey: 'starter',
-  maxActiveCampaigns: 1,
-  platformFeeBps: 1000,
-  allowsPrivateCampaigns: false,
+function buildPerkCampaign(overrides: Partial<TestCampaign> = {}): TestCampaign {
+  return buildCampaign({
+    kind: 'PERK',
+    budgetAmount: null,
+    rewardType: null,
+    rewardAmount: null,
+    perk: {
+      campaignId: 'campaign-1',
+      title: '20% off in-store',
+      details: null,
+      quantity: 50,
+      reservedCount: 12,
+      minViews: 1_000,
+      redeemBy: new Date('2026-03-01'),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    ...overrides,
+  });
+}
+
+const NOT_SUBSCRIBED: PlanEntitlements = { canPublishPerks: false, cashFeeBps: 500 };
+const STORE = {
+  address: 'Tahlia St',
+  city: 'Jeddah',
+  countryCode: 'SA',
+  lat: 21.54,
+  lng: 39.17,
+  timezone: 'Asia/Riyadh',
 };
 
-function setup(campaign: Campaign): { service: CampaignService; mocks: Mocks } {
+function setup(campaign: TestCampaign): { service: CampaignService; mocks: Mocks } {
   const mocks: Mocks = {
-    findUnique: jest.fn().mockResolvedValue(campaign),
+    // Loaded with the brand (and its store) the way creators see it.
+    findUnique: jest.fn().mockResolvedValue({
+      ...campaign,
+      organization: {
+        name: 'Glow',
+        logoUrl: null,
+        storeAddress: STORE.address,
+        storeCity: STORE.city,
+        storeCountryCode: STORE.countryCode,
+        storeLat: STORE.lat,
+        storeLng: STORE.lng,
+        storeTimezone: STORE.timezone,
+      },
+    }),
     isMember: jest.fn(),
     assertMember: jest.fn().mockResolvedValue(undefined),
     findInvitation: jest.fn().mockResolvedValue(null),
@@ -75,7 +118,8 @@ function setup(campaign: Campaign): { service: CampaignService; mocks: Mocks } {
     groupSubmissions: jest.fn().mockResolvedValue([]),
     fundedSum: jest.fn().mockResolvedValue({ _sum: { amount: campaign.budgetAmount } }),
     liveCount: jest.fn().mockResolvedValue(0),
-    plan: jest.fn().mockResolvedValue(STARTER),
+    plan: jest.fn().mockResolvedValue(NOT_SUBSCRIBED),
+    store: jest.fn().mockResolvedValue(STORE),
   };
   const prisma = {
     campaign: {
@@ -85,6 +129,7 @@ function setup(campaign: Campaign): { service: CampaignService; mocks: Mocks } {
     },
     campaignInvitation: { findFirst: mocks.findInvitation },
     application: { findFirst: mocks.findApplication },
+    perkParticipation: { findFirst: jest.fn().mockResolvedValue(null) },
     submission: { findFirst: mocks.findSubmission, groupBy: mocks.groupSubmissions },
     campaignFunding: { aggregate: mocks.fundedSum },
     campaignRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
@@ -92,6 +137,7 @@ function setup(campaign: Campaign): { service: CampaignService; mocks: Mocks } {
   const organizations = {
     isMember: mocks.isMember,
     assertMember: mocks.assertMember,
+    storeLocation: mocks.store,
   } as unknown as OrganizationService;
   const categories = { assertExists: jest.fn() } as unknown as CategoryService;
   const entitlements = { forOrganization: mocks.plan } as unknown as EntitlementsService;
@@ -113,7 +159,7 @@ describe('CampaignService lifecycle guards', () => {
 });
 
 describe('CampaignService.publish', () => {
-  const draft = (): Campaign => buildCampaign({ visibility: 'PUBLIC' });
+  const draft = (): TestCampaign => buildCampaign({ visibility: 'PUBLIC' });
 
   it('publishes a fully funded draft within the plan', async () => {
     const { service } = setup(draft());
@@ -139,28 +185,86 @@ describe('CampaignService.publish', () => {
     await expect(service.publish('campaign-1', 'user-1')).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('refuses going over the plan live-campaign limit', async () => {
-    const { service, mocks } = setup(draft());
-    mocks.liveCount.mockResolvedValue(1);
+  it('has no plan limits: any number of live or invite-only Cash campaigns', async () => {
+    const { service, mocks } = setup(buildCampaign({ visibility: 'PRIVATE' }));
+    mocks.liveCount.mockResolvedValue(40);
+
+    await expect(service.publish('campaign-1', 'user-1')).resolves.toMatchObject({
+      status: 'PUBLISHED',
+    });
+  });
+});
+
+describe('CampaignService Perk publishing', () => {
+  it('asks for the Perks subscription when the company has none', async () => {
+    const { service } = setup(buildPerkCampaign());
 
     await expect(service.publish('campaign-1', 'user-1')).rejects.toBeInstanceOf(
-      ForbiddenException,
+      PerksSubscriptionRequiredException,
     );
   });
 
-  it('allows unlimited live campaigns on a plan without a limit', async () => {
-    const { service, mocks } = setup(draft());
-    mocks.liveCount.mockResolvedValue(40);
-    mocks.plan.mockResolvedValue({ ...STARTER, maxActiveCampaigns: null });
+  it('publishes without funding once the company is subscribed', async () => {
+    const { service, mocks } = setup(buildPerkCampaign());
+    mocks.plan.mockResolvedValue({ ...NOT_SUBSCRIBED, canPublishPerks: true });
 
-    await expect(service.publish('campaign-1', 'user-1')).resolves.toBeDefined();
+    await expect(service.publish('campaign-1', 'user-1')).resolves.toMatchObject({
+      status: 'PUBLISHED',
+      publishRequestedAt: null,
+    });
+    expect(mocks.fundedSum).not.toHaveBeenCalled();
   });
 
-  it('refuses an invite-only campaign on a plan without them', async () => {
-    const { service } = setup(buildCampaign({ visibility: 'PRIVATE' }));
+  it('needs the store address before a Perk campaign goes live', async () => {
+    const { service, mocks } = setup(buildPerkCampaign());
+    mocks.plan.mockResolvedValue({ ...NOT_SUBSCRIBED, canPublishPerks: true });
+    mocks.store.mockResolvedValue(null);
 
-    await expect(service.publish('campaign-1', 'user-1')).rejects.toBeInstanceOf(
-      ForbiddenException,
+    await expect(service.publish('campaign-1', 'user-1')).rejects.toThrow('store address');
+  });
+
+  it('records a publish request while the subscription payment settles', async () => {
+    const { service } = setup(buildPerkCampaign());
+
+    const requested = await service.requestPerkPublish('campaign-1', 'user-1');
+
+    expect(requested.status).toBe('DRAFT');
+    expect(requested.publishRequestedAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('CampaignService.update on a live Perk campaign', () => {
+  const live = buildPerkCampaign({ status: 'PUBLISHED' });
+
+  it('can offer more perks', async () => {
+    const { service } = setup(live);
+
+    await expect(
+      service.update('campaign-1', 'user-1', { perk: { quantity: 80 } }),
+    ).resolves.toBeDefined();
+  });
+
+  it('cannot offer fewer perks', async () => {
+    const { service } = setup(live);
+
+    await expect(
+      service.update('campaign-1', 'user-1', { perk: { quantity: 40 } }),
+    ).rejects.toThrow('more perks, not fewer');
+  });
+
+  it('keeps the perk creators joined for', async () => {
+    const { service } = setup(live);
+
+    await expect(
+      service.update('campaign-1', 'user-1', { perk: { title: 'Free coffee' } }),
+    ).rejects.toThrow('perk.title');
+  });
+
+  it('refuses cash terms on a Perk campaign', async () => {
+    const { service } = setup(buildPerkCampaign());
+
+    await expect(service.update('campaign-1', 'user-1', { budgetAmount: 100 })).rejects.toThrow(
+      'no budget',
     );
   });
 });
