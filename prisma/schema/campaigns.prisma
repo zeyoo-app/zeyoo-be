@@ -15,7 +15,17 @@ enum SocialPlatform {
 enum CampaignStatus {
   DRAFT
   PUBLISHED
+  // A live Perk campaign whose company's Perks subscription has lapsed: hidden from
+  // Discover and closed to new participants until the plan is active again.
+  PAUSED
   CLOSED
+}
+
+// Cash campaigns pay creators from a funded budget; Perk campaigns reward them with
+// a one-time in-store voucher and are covered by the Perks subscription.
+enum CampaignKind {
+  CASH
+  PERK
 }
 
 enum CampaignVisibility {
@@ -52,66 +62,98 @@ model Category {
 }
 
 model Campaign {
-  id             String             @id @default(uuid()) @db.Uuid
-  organizationId String             @db.Uuid
+  id              String  @id @default(uuid()) @db.Uuid
+  organizationId  String  @db.Uuid
   // Acting brand user who created the campaign (audit stamp; cross-module).
-  createdByUserId String            @db.Uuid
-  categoryId     String?            @db.Uuid
+  createdByUserId String  @db.Uuid
+  categoryId      String? @db.Uuid
 
-  title       String
-  description String
-  goals       String?
-  audience    String?
-  guidelines  String?
+  title              String
+  description        String
+  goals              String?
+  audience           String?
+  guidelines         String?
   // Tags creators must include in their posts, stored with their # or @ prefix.
-  hashtags    String[] @default([])
-  mentions    String[] @default([])
+  hashtags           String[] @default([])
+  mentions           String[] @default([])
   // [{ name, url }] — links to briefs, assets or examples.
-  referenceMaterials Json @default("[]")
-  coverImageUrl String?
+  referenceMaterials Json     @default("[]")
+  coverImageUrl      String?
 
   // `platform` is the primary (first) platform; `platforms` is the full set creators may post on.
-  platform   SocialPlatform
-  platforms  SocialPlatform[]
+  platform    SocialPlatform
+  platforms   SocialPlatform[]
   contentType CampaignContentType @default(UGC)
-  visibility CampaignVisibility @default(PUBLIC)
-  status     CampaignStatus     @default(DRAFT)
+  kind        CampaignKind        @default(CASH)
+  visibility  CampaignVisibility  @default(PUBLIC)
+  status      CampaignStatus      @default(DRAFT)
 
   startDate DateTime
   endDate   DateTime
 
-  currencyCode String // ISO 4217, uppercase
-  budgetAmount Int // minor units
-  rewardType   RewardType
-  rewardAmount Int // minor units (per approved item, or per view)
+  currencyCode              String // ISO 4217, uppercase
+  // Cash terms. Set on every CASH campaign and null on PERK campaigns (a database
+  // CHECK keeps the two apart), so a Perk campaign can never reach the ledger.
+  budgetAmount              Int? // minor units
+  rewardType                RewardType?
+  rewardAmount              Int? // minor units (per approved item, or per view)
   // Most a single creator can earn from this campaign (minor units); null = no cap beyond the budget.
   maxRewardPerCreatorAmount Int?
 
-  publishedAt DateTime?
-  closedAt    DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  publishedAt        DateTime?
+  // Set when the company asked to publish a Perk campaign and the subscription
+  // payment is still settling; the campaign goes live once Stripe confirms it.
+  publishRequestedAt DateTime?
+  closedAt           DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  category     Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  invitations  CampaignInvitation[]
-  applications Application[]
-  submissions  Submission[]
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category       Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  perk           CampaignPerk?
+  participations PerkParticipation[]
+  invitations    CampaignInvitation[]
+  applications   Application[]
+  submissions    Submission[]
 
   @@index([organizationId])
   @@index([status, visibility])
+  @@index([kind, status])
   @@map("campaigns")
 }
 
+// What a Perk campaign gives each approved creator, and how many it gives. Owned by
+// the campaigns module; the perks module moves `reservedCount` through
+// CampaignService so the count is only ever changed with a conditional update.
+model CampaignPerk {
+  campaignId    String   @id @db.Uuid
+  // What the creator gets on their next visit, e.g. "20% off in-store".
+  title         String
+  details       String?
+  quantity      Int
+  // Spots in use: creators holding one plus creators who earned the perk.
+  reservedCount Int      @default(0)
+  // Views a post needs before the voucher is issued; null = issued on approval.
+  minViews      Int?
+  // Last day the voucher can be used (end of that day in the store's timezone).
+  redeemBy      DateTime @db.Date
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@map("campaign_perks")
+}
+
 model CampaignInvitation {
-  id         String           @id @default(uuid()) @db.Uuid
-  campaignId String           @db.Uuid
+  id              String           @id @default(uuid()) @db.Uuid
+  campaignId      String           @db.Uuid
   // Invited creator and the acting owner who sent it (cross-module user refs).
-  creatorUserId   String      @db.Uuid
-  invitedByUserId String      @db.Uuid
-  status     InvitationStatus @default(PENDING)
-  createdAt  DateTime         @default(now())
-  respondedAt DateTime?
+  creatorUserId   String           @db.Uuid
+  invitedByUserId String           @db.Uuid
+  status          InvitationStatus @default(PENDING)
+  createdAt       DateTime         @default(now())
+  respondedAt     DateTime?
 
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 

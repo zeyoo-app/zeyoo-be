@@ -8,6 +8,7 @@ export const updatePreferencesSchema = z
     submissionUpdates: z.boolean(),
     payoutUpdates: z.boolean(),
     campaignInvites: z.boolean(),
+    perkUpdates: z.boolean(),
     productNews: z.boolean(),
   })
   .partial();

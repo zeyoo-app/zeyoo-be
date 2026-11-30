@@ -3,7 +3,9 @@ import { AccountModule } from '@modules/account/account.module';
 import { AuthPlatformModule } from '@platform/auth';
 import { AppConfigModule } from '@platform/config/app-config.module';
 import { PrismaModule } from '@platform/database/prisma.module';
+import { GeoModule } from '@platform/geo';
 import { HealthModule } from '@platform/health/health.module';
+import { SchedulingModule } from '@platform/scheduling';
 import { MailModule } from '@platform/mail';
 import { SmsModule } from '@platform/sms';
 import { AdminModule } from '@modules/admin/admin.public';
@@ -19,6 +21,7 @@ import { IamModule } from '@modules/iam/iam.public';
 import { MediaModule } from '@modules/media/media.public';
 import { NotificationsModule } from '@modules/notifications/notifications.public';
 import { PaymentsModule } from '@modules/payments/payments.public';
+import { PerksModule } from '@modules/perks/perks.public';
 import { SocialModule } from '@modules/social/social.public';
 import { SubmissionsModule } from '@modules/submissions/submissions.public';
 
@@ -29,6 +32,8 @@ import { SubmissionsModule } from '@modules/submissions/submissions.public';
     AuthPlatformModule,
     MailModule,
     SmsModule,
+    GeoModule,
+    SchedulingModule,
     HealthModule,
     IamModule,
     CampaignsModule,
@@ -36,6 +41,7 @@ import { SubmissionsModule } from '@modules/submissions/submissions.public';
     ApplicationsModule,
     SubmissionsModule,
     PaymentsModule,
+    PerksModule,
     AccountModule,
     BillingModule,
     NotificationsModule,

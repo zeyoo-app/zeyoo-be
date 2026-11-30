@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   Campaign,
+  Prisma,
   Review,
   SocialPlatform,
   Submission,
@@ -59,8 +60,22 @@ export interface CommunitySubmission {
   approvedAt: Date;
 }
 
+/**
+ * How the perks module takes part in submitting to a Perk campaign, registered at
+ * start-up (perks depends on submissions, not the other way round). A creator must hold
+ * a spot to submit, and the hold moves on in the same transaction as the submission.
+ */
+export interface PerkSubmissionGate {
+  assertCanSubmit(campaign: Campaign, creatorUserId: string): Promise<void>;
+  onSubmitted(tx: Prisma.TransactionClient, submission: Submission): Promise<void>;
+  assertCanResubmit(submission: Submission): Promise<void>;
+  onResubmitted(tx: Prisma.TransactionClient, submission: Submission): Promise<void>;
+}
+
 @Injectable()
 export class SubmissionService {
+  private perkGate: PerkSubmissionGate | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly campaigns: CampaignService,
@@ -78,15 +93,37 @@ export class SubmissionService {
   ): Promise<SubmissionWithRevisions> {
     await this.assertNoExistingSubmission(campaignId, creatorUserId);
     await this.assertUploadIsOwn(creatorUserId, dto);
-    // Submitting is how a creator joins; the brand approves or rejects the content.
-    await this.applications.joinBySubmitting(campaignId, creatorUserId, dto.acceptedTerms);
     const campaign = await this.campaigns.requireCampaign(campaignId);
-    const created = await this.prisma.submission.create({
-      data: { campaignId, creatorUserId, revisions: { create: toRevisionData(dto, campaign) } },
-      include: { revisions: REVISIONS_WITH_POSTS },
+    const perkGate = campaign.kind === 'PERK' ? this.requirePerkGate() : null;
+    if (perkGate) {
+      // A Perk campaign is joined by tapping Participate, which holds a spot.
+      await perkGate.assertCanSubmit(campaign, creatorUserId);
+    } else {
+      // Submitting is how a creator joins; the brand approves or rejects the content.
+      await this.applications.joinBySubmitting(campaignId, creatorUserId, dto.acceptedTerms);
+    }
+    const created = await this.prisma.$transaction(async (tx) => {
+      const submission = await tx.submission.create({
+        data: { campaignId, creatorUserId, revisions: { create: toRevisionData(dto, campaign) } },
+        include: { revisions: REVISIONS_WITH_POSTS },
+      });
+      await perkGate?.onSubmitted(tx, submission);
+      return submission;
     });
     await this.tellBrandTeam(campaignId, creatorUserId, 'submitted content to');
     return created;
+  }
+
+  /** Called once at start-up by the perks module. */
+  registerPerkGate(gate: PerkSubmissionGate): void {
+    this.perkGate = gate;
+  }
+
+  private requirePerkGate(): PerkSubmissionGate {
+    if (!this.perkGate) {
+      throw new Error('Perk campaigns need the perks module, which is not loaded.');
+    }
+    return this.perkGate;
   }
 
   async resubmit(
@@ -103,10 +140,17 @@ export class SubmissionService {
     }
     await this.assertUploadIsOwn(creatorUserId, dto);
     const campaign = await this.campaigns.requireCampaign(submission.campaignId);
-    const revised = await this.prisma.submission.update({
-      where: { id: submission.id },
-      data: { status: 'PENDING', revisions: { create: toRevisionData(dto, campaign) } },
-      include: { revisions: REVISIONS_WITH_POSTS },
+    const perkGate = campaign.kind === 'PERK' ? this.requirePerkGate() : null;
+    // A Perk creator has 3 days from the change request to resubmit.
+    await perkGate?.assertCanResubmit(submission);
+    const revised = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.submission.update({
+        where: { id: submission.id },
+        data: { status: 'PENDING', revisions: { create: toRevisionData(dto, campaign) } },
+        include: { revisions: REVISIONS_WITH_POSTS },
+      });
+      await perkGate?.onResubmitted(tx, updated);
+      return updated;
     });
     await this.tellBrandTeam(submission.campaignId, creatorUserId, 'sent a revision for');
     return revised;

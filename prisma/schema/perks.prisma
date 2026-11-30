@@ -1,0 +1,96 @@
+// Perks module.
+// Owns a creator's participation in a Perk campaign (the 7-day hold on a spot) and
+// the one-time voucher an approved creator receives.
+
+enum PerkParticipationStatus {
+  // Joined and holding a spot; must submit a post by `deadlineAt` (7 days).
+  HOLDING
+  // Post submitted and waiting for the company's review.
+  SUBMITTED
+  // The company asked for changes; must resubmit by `deadlineAt` (3 days).
+  NEEDS_CHANGES
+  // Approved, but the post has not reached the campaign's minimum views yet.
+  AWAITING_VIEWS
+  // Approved and the voucher was issued. The spot stays used.
+  REWARDED
+  // The spot went back to the campaign; `releaseReason` says why.
+  RELEASED
+}
+
+enum PerkReleaseReason {
+  HOLD_EXPIRED
+  RESUBMIT_EXPIRED
+  WITHDRAWN
+  REJECTED
+  VIEWS_NOT_REACHED
+}
+
+enum PerkVoucherStatus {
+  ACTIVE
+  REDEEMED
+  EXPIRED
+  VOID
+}
+
+model PerkParticipation {
+  id             String                  @id @default(uuid()) @db.Uuid
+  campaignId     String                  @db.Uuid
+  creatorUserId  String                  @db.Uuid
+  status         PerkParticipationStatus @default(HOLDING)
+  // 1 on the first join, 2 after the one allowed rejoin of a lapsed hold.
+  attempt        Int                     @default(1)
+  joinedAt       DateTime                @default(now())
+  // When the current step must be done by: the first submission (join + 7 days) or
+  // a resubmission after changes were requested (request + 3 days). Null otherwise.
+  deadlineAt     DateTime?
+  reminderSentAt DateTime?
+  submissionId   String?                 @db.Uuid
+  releasedAt     DateTime?
+  releaseReason  PerkReleaseReason?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  campaign Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  voucher  PerkVoucher?
+
+  @@unique([campaignId, creatorUserId])
+  @@index([creatorUserId])
+  @@index([status, deadlineAt])
+  @@map("perk_participations")
+}
+
+model PerkVoucher {
+  id                   String            @id @default(uuid()) @db.Uuid
+  participationId      String            @unique @db.Uuid
+  campaignId           String            @db.Uuid
+  organizationId       String            @db.Uuid
+  creatorUserId        String            @db.Uuid
+  // Shown at the counter, e.g. ZEY-7K4Q-M2XD.
+  code                 String            @unique
+  // The perk as it was when the voucher was issued, so later edits never change it.
+  perkTitle            String
+  status               PerkVoucherStatus @default(ACTIVE)
+  issuedAt             DateTime          @default(now())
+  expiresAt            DateTime
+  expiryReminderSentAt DateTime?
+  redeemedAt           DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  participation PerkParticipation @relation(fields: [participationId], references: [id], onDelete: Cascade)
+
+  @@index([creatorUserId, status])
+  @@index([organizationId])
+  @@index([status, expiresAt])
+  @@map("perk_vouchers")
+}
+
+// One row per recurring background job: the last time any process claimed it.
+// Every API and worker process ticks; only the one that moves `lastRunAt` runs the
+// job, so a tick runs once however many processes are up.
+model ScheduledJobLease {
+  name      String   @id
+  lastRunAt DateTime
+
+  @@map("platform_scheduled_job_leases")
+}

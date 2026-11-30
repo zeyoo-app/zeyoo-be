@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ReviewDecision, Submission, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
@@ -20,8 +20,14 @@ const REVIEW_TITLE: Record<ReviewDecision, string> = {
   CHANGES_REQUESTED: 'Changes were requested on your submission',
 };
 
+/** Runs after a review decision is saved; e.g. perks issues a voucher on approval. */
+export type ReviewedListener = (submission: Submission, decision: ReviewDecision) => Promise<void>;
+
 @Injectable()
 export class ReviewService {
+  private readonly logger = new Logger(ReviewService.name);
+  private readonly reviewedListeners: ReviewedListener[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly submissions: SubmissionService,
@@ -64,7 +70,27 @@ export class ReviewService {
       body: dto.note ?? 'Open the campaign to see the details.',
       link: AppPaths.creatorCampaignSubmissions(submission.campaignId),
     });
+    await this.tellListeners(updated, dto.decision);
     return updated;
+  }
+
+  /**
+   * Lets another module act on a review (perks). A registration hook rather than a
+   * dependency, because those modules already depend on submissions.
+   */
+  onReviewed(listener: ReviewedListener): void {
+    this.reviewedListeners.push(listener);
+  }
+
+  // The decision is saved either way; a follow-up that fails is logged, not surfaced.
+  private async tellListeners(submission: Submission, decision: ReviewDecision): Promise<void> {
+    for (const listener of this.reviewedListeners) {
+      try {
+        await listener(submission, decision);
+      } catch (error) {
+        this.logger.error(`After reviewing submission ${submission.id}: ${String(error)}`);
+      }
+    }
   }
 
   /** A platform admin's ruling on an appeal; recorded as a review like any other. */
@@ -85,6 +111,7 @@ export class ReviewService {
         data: { status: STATUS_BY_DECISION[decision] },
       }),
     ]);
+    await this.tellListeners(updated, decision);
     return updated;
   }
 

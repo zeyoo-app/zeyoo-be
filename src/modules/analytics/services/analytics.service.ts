@@ -86,7 +86,7 @@ export class AnalyticsService {
       campaignId,
       title: campaign.title,
       currencyCode: campaign.currencyCode,
-      budgetMinor: campaign.budgetAmount,
+      budgetMinor: campaign.budgetAmount ?? 0,
       fundedMinor,
       totalViews,
       applications,
@@ -126,7 +126,7 @@ export class AnalyticsService {
           title: campaign.title,
           status: campaign.status,
           currencyCode: campaign.currencyCode,
-          budgetMinor: campaign.budgetAmount,
+          budgetMinor: campaign.budgetAmount ?? 0,
           views,
           spentMinor: earnings.spentMinor,
         };

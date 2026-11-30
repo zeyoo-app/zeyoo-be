@@ -21,6 +21,7 @@ describe('FundingService', () => {
         id: 'campaign-1',
         organizationId: 'organization-1',
         currencyCode: 'USD',
+        kind: 'CASH',
       }),
     };
     const organizations = { assertMember: jest.fn().mockResolvedValue(undefined) };
@@ -32,7 +33,7 @@ describe('FundingService', () => {
       campaigns as never,
       organizations as never,
       ledger as never,
-      { forOrganization: jest.fn().mockResolvedValue({ platformFeeBps: 1000 }) } as never,
+      { forOrganization: jest.fn().mockResolvedValue({ cashFeeBps: 500 }) } as never,
       config as never,
       gateway as never,
     );
@@ -98,11 +99,12 @@ describe('FundingService with Stripe Checkout', () => {
           title: 'Summer',
           organizationId: 'org-1',
           currencyCode: 'USD',
+          kind: 'CASH',
         }),
       } as never,
       { assertMember: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
-      { forOrganization: jest.fn().mockResolvedValue({ platformFeeBps: 1000 }) } as never,
+      { forOrganization: jest.fn().mockResolvedValue({ cashFeeBps: 500 }) } as never,
       config as never,
       { createFundingCheckout } as never,
     );
@@ -119,11 +121,11 @@ describe('FundingService with Stripe Checkout', () => {
       checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_123',
     });
     expect(create.mock.calls[0][0].data.stripePaymentIntentId).toBe('cs_test_123');
-    expect(create.mock.calls[0][0].data.feeAmount).toBe(5_000);
+    expect(create.mock.calls[0][0].data.feeAmount).toBe(2_500);
     expect(createFundingCheckout.mock.calls[0][0]).toMatchObject({
       amountMinor: 50_000,
-      feeMinor: 5_000,
-      feeLabel: 'Zeyoo platform fee (10%)',
+      feeMinor: 2_500,
+      feeLabel: 'Zeyoo fee (5%)',
       currencyCode: 'USD',
       successUrl:
         'https://www.zeyoo.app/app-return?to=%2Fbrand%2Fcampaigns%2Fcampaign-1%3Ffunding%3Dpaid',
@@ -159,14 +161,19 @@ describe('FundingService.fundFromWallet', () => {
       {
         requireCampaign: jest
           .fn()
-          .mockResolvedValue({ id: 'campaign-1', organizationId: 'org-1', currencyCode }),
+          .mockResolvedValue({
+            id: 'campaign-1',
+            organizationId: 'org-1',
+            currencyCode,
+            kind: 'CASH',
+          }),
       } as never,
       { assertMember: jest.fn().mockResolvedValue(undefined) } as never,
       {
         walletBalanceMinor: jest.fn().mockResolvedValue(balance),
         recordWalletFunding,
       } as never,
-      { forOrganization: jest.fn().mockResolvedValue({ platformFeeBps: 1000 }) } as never,
+      { forOrganization: jest.fn().mockResolvedValue({ cashFeeBps: 500 }) } as never,
       { get: jest.fn() } as never,
       {} as never,
     );
@@ -178,23 +185,28 @@ describe('FundingService.fundFromWallet', () => {
 
     const result = await service.fundFromWallet('campaign-1', 'user-1', 50_000);
 
-    expect(result).toMatchObject({ status: 'SUCCEEDED', amountMinor: 50_000, feeMinor: 5_000, checkoutUrl: null });
+    expect(result).toMatchObject({
+      status: 'SUCCEEDED',
+      amountMinor: 50_000,
+      feeMinor: 2_500,
+      checkoutUrl: null,
+    });
     expect(create.mock.calls[0][0].data).toMatchObject({
       amount: 50_000,
-      feeAmount: 5_000,
+      feeAmount: 2_500,
       status: 'SUCCEEDED',
       stripePaymentIntentId: expect.stringMatching(/^wallet_/),
     });
     expect(recordWalletFunding).toHaveBeenCalledWith(
       'org-1',
       expect.objectContaining({ amountMinor: 50_000 }),
-      expect.objectContaining({ amountMinor: 5_000 }),
+      expect.objectContaining({ amountMinor: 2_500 }),
       'funding-w',
     );
   });
 
   it('refuses when the balance does not cover the budget and the fee', async () => {
-    const { service, create, recordWalletFunding } = build(54_999);
+    const { service, create, recordWalletFunding } = build(52_499);
 
     await expect(service.fundFromWallet('campaign-1', 'user-1', 50_000)).rejects.toThrow(
       'does not cover',
@@ -209,4 +221,3 @@ describe('FundingService.fundFromWallet', () => {
     await expect(service.fundFromWallet('campaign-1', 'user-1', 50_000)).rejects.toThrow('by card');
   });
 });
-

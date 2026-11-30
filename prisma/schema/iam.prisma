@@ -114,14 +114,24 @@ model OAuthIdentity {
 }
 
 model Organization {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  slug      String   @unique
-  website   String?
-  industry  String?
-  logoUrl   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String
+  slug             String   @unique
+  website          String?
+  industry         String?
+  logoUrl          String?
+  // The company's store (one per company): where creators redeem perks, and what
+  // "Nearest to me" measures from. Coordinates come from geocoding the address.
+  storeAddress     String?
+  storeCity        String?
+  storeCountryCode String?
+  storeLat         Float?
+  storeLng         Float?
+  storePlaceId     String?
+  // IANA zone, e.g. Asia/Riyadh; a perk's redeem-by day ends at midnight here.
+  storeTimezone    String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   teams       Team[]
   memberships Membership[]

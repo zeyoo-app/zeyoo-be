@@ -21,11 +21,17 @@ const CATEGORY_BY_TYPE: Record<string, keyof CategoryPreferences> = {
   SUBMISSION_RECEIVED: 'submissionUpdates',
   APPLICATION_REVIEWED: 'submissionUpdates',
   VERIFICATION_REVIEWED: 'submissionUpdates',
+  PERK_PARTICIPANT_JOINED: 'perkUpdates',
+  PERK_DEADLINE_REMINDER: 'perkUpdates',
+  PERK_SPOT_RELEASED: 'perkUpdates',
+  PERK_VOUCHER_ISSUED: 'perkUpdates',
+  PERK_VOUCHER_EXPIRING: 'perkUpdates',
+  PERK_VOUCHER_REDEEMED: 'perkUpdates',
 };
 
 type CategoryPreferences = Pick<
   NotificationPreference,
-  'submissionUpdates' | 'payoutUpdates' | 'campaignInvites' | 'productNews'
+  'submissionUpdates' | 'payoutUpdates' | 'campaignInvites' | 'perkUpdates' | 'productNews'
 >;
 
 function isCategoryEnabled(type: string, preferences: CategoryPreferences | null): boolean {
@@ -51,6 +57,13 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   FRAUD_CONFIRMED: 'View campaign',
   DISPUTE_UPDATED: 'View dispute',
   VERIFICATION_REVIEWED: 'View profile',
+  PERK_PARTICIPANT_JOINED: 'View campaign',
+  PERK_DEADLINE_REMINDER: 'Submit your post',
+  PERK_SPOT_RELEASED: 'View campaign',
+  PERK_VOUCHER_ISSUED: 'View voucher',
+  PERK_VOUCHER_EXPIRING: 'View voucher',
+  PERK_VOUCHER_REDEEMED: 'View campaign',
+  BILLING_PAYMENT_FAILED: 'Update card',
 };
 const DEFAULT_ACTION_LABEL = 'Open Zeyoo';
 
@@ -199,7 +212,10 @@ export class NotificationService {
       {
         title: notification.title,
         body: notification.body,
-        data: { type: notification.type, ...(notification.link ? { link: notification.link } : {}) },
+        data: {
+          type: notification.type,
+          ...(notification.link ? { link: notification.link } : {}),
+        },
       },
     );
     if (invalid.length > 0) {

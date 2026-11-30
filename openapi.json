@@ -325,6 +325,44 @@
         ]
       }
     },
+    "/organizations/{organizationId}/store": {
+      "put": {
+        "operationId": "OrganizationsController_updateStore",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoreLocationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
     "/organizations/{organizationId}/members": {
       "get": {
         "operationId": "MembersController_list",
@@ -751,7 +789,25 @@
     "/campaigns/discover": {
       "get": {
         "operationId": "CampaignsController_discover",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "x-client-location",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Client-Location",
+            "in": "header",
+            "description": "<lat>,<lng>",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -2018,6 +2074,128 @@
         ]
       }
     },
+    "/campaigns/{campaignId}/community-submissions": {
+      "get": {
+        "operationId": "CommunitySubmissionsController_list",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "submissions"
+        ]
+      }
+    },
+    "/submissions/{submissionId}/payout-preview": {
+      "get": {
+        "operationId": "ApprovalPayoutController_preview",
+        "parameters": [
+          {
+            "name": "submissionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "view-tracking"
+        ]
+      }
+    },
+    "/submissions/{submissionId}/approve": {
+      "post": {
+        "operationId": "ApprovalPayoutController_approve",
+        "parameters": [
+          {
+            "name": "submissionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveSubmissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "view-tracking"
+        ]
+      }
+    },
+    "/submissions/{submissionId}/pay": {
+      "post": {
+        "operationId": "ApprovalPayoutController_pay",
+        "parameters": [
+          {
+            "name": "submissionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "view-tracking"
+        ]
+      }
+    },
     "/campaigns/{campaignId}/funding": {
       "post": {
         "operationId": "FundingController_create",
@@ -2107,6 +2285,34 @@
         },
         "responses": {
           "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/funding/quote": {
+      "get": {
+        "operationId": "FundingController_quote",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "description": ""
           }
         },
@@ -3008,6 +3214,264 @@
         ]
       }
     },
+    "/campaigns/{campaignId}/participation": {
+      "post": {
+        "operationId": "CampaignParticipationController_participate",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      },
+      "get": {
+        "operationId": "CampaignParticipationController_mine",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      },
+      "delete": {
+        "operationId": "CampaignParticipationController_leave",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/participants": {
+      "get": {
+        "operationId": "CampaignParticipationController_participants",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/me/participations": {
+      "get": {
+        "operationId": "MyPerksController_myParticipations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/me/vouchers": {
+      "get": {
+        "operationId": "MyPerksController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/vouchers/{voucherId}": {
+      "get": {
+        "operationId": "MyPerksController_get",
+        "parameters": [
+          {
+            "name": "voucherId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/vouchers/{voucherId}/redeem": {
+      "post": {
+        "operationId": "MyPerksController_redeem",
+        "parameters": [
+          {
+            "name": "voucherId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/perks/summary": {
+      "get": {
+        "operationId": "OrgPerksController_getSummary",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/vouchers/lookup": {
+      "get": {
+        "operationId": "OrgPerksController_lookup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "perks"
+        ]
+      }
+    },
     "/me/account": {
       "delete": {
         "operationId": "AccountController_deleteAccount",
@@ -3188,6 +3652,34 @@
         ]
       }
     },
+    "/organizations/{organizationId}/billing/activity": {
+      "get": {
+        "operationId": "OrgSubscriptionController_activity",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/organizations/{organizationId}/subscription/cancel": {
       "post": {
         "operationId": "OrgSubscriptionController_cancel",
@@ -3231,6 +3723,44 @@
         ],
         "responses": {
           "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/subscribe-and-publish": {
+      "post": {
+        "operationId": "PerkPublishController_subscribeAndPublish",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostedFlowDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": ""
           }
         },
@@ -4186,7 +4716,45 @@
           }
         },
         "responses": {
-          "201": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff/{staffId}/role": {
+      "post": {
+        "operationId": "AdminPeopleController_changeStaffRole",
+        "parameters": [
+          {
+            "name": "staffId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStaffRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
             "description": ""
           }
         },
@@ -4552,6 +5120,10 @@
         "type": "object",
         "properties": {}
       },
+      "UpdateStoreLocationDto": {
+        "type": "object",
+        "properties": {}
+      },
       "InviteMemberDto": {
         "type": "object",
         "properties": {}
@@ -4719,6 +5291,10 @@
           "size"
         ]
       },
+      "ApproveSubmissionDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateFundingDto": {
         "type": "object",
         "properties": {}
@@ -4800,6 +5376,10 @@
         "properties": {}
       },
       "AddStaffDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ChangeStaffRoleDto": {
         "type": "object",
         "properties": {}
       },

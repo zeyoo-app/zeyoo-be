@@ -15,6 +15,8 @@ export const AppPaths = {
   creatorCampaignSubmissions: (campaignId: string): string =>
     `/creator/campaigns/${campaignId}/submissions`,
   creatorWallet: '/creator/wallet',
+  creatorPerks: '/creator/wallet?tab=perks',
+  creatorVoucher: (voucherId: string): string => `/creator/vouchers/${voucherId}`,
   creatorProfile: '/creator/profile',
   creatorPayoutMethod: '/creator/payout-method',
   dispute: (disputeId: string): string => `/disputes/${disputeId}`,

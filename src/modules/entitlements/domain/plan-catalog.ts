@@ -1,60 +1,32 @@
 /**
- * The subscription tiers a brand can be on. Prices are set against the market: free
- * marketplaces take ~10% per campaign, paid tiers ($249–$500/month) cut that to 5–7%.
- * Stripe holds the billing prices (looked up by `lookupKey`); this catalog is what the
- * product enforces. A brand without an active subscription is on Starter.
+ * Zeyoo Perks is the only paid plan. It covers Perk campaigns (unlimited, no budget to
+ * fund) and is billed monthly in US dollars. Cash campaigns need no plan: Zeyoo adds a
+ * flat fee to each Cash campaign's budget instead (CASH_FEE_BPS).
  */
 export interface PlanDefinition {
   key: PlanKey;
   name: string;
-  /** Monthly price in minor units; 0 for the free tier. */
+  /** Monthly price in minor units (US cents). */
   priceMinorUsd: number;
-  priceMinorSar: number;
-  /** Stripe Price lookup key; null for the free tier, which has nothing to bill. */
-  lookupKey: string | null;
-  /** Campaigns that may be live at once; null = unlimited. */
-  maxActiveCampaigns: number | null;
-  /** Platform fee charged on top of each campaign budget, in basis points (1000 = 10%). */
-  platformFeeBps: number;
-  allowsPrivateCampaigns: boolean;
+  /** Stripe Price lookup key. */
+  lookupKey: string;
 }
 
-export type PlanKey = 'starter' | 'growth' | 'scale';
+export type PlanKey = 'perks';
 
-export const DEFAULT_PLAN_KEY: PlanKey = 'starter';
+export const PERKS_PLAN_KEY: PlanKey = 'perks';
 
 export const PLAN_CATALOG: readonly PlanDefinition[] = [
   {
-    key: 'starter',
-    name: 'Starter',
-    priceMinorUsd: 0,
-    priceMinorSar: 0,
-    lookupKey: null,
-    maxActiveCampaigns: 1,
-    platformFeeBps: 1000,
-    allowsPrivateCampaigns: false,
-  },
-  {
-    key: 'growth',
-    name: 'Growth',
-    priceMinorUsd: 9900,
-    priceMinorSar: 36900,
-    lookupKey: 'zeyoo_growth_monthly',
-    maxActiveCampaigns: 5,
-    platformFeeBps: 700,
-    allowsPrivateCampaigns: true,
-  },
-  {
-    key: 'scale',
-    name: 'Scale',
-    priceMinorUsd: 29900,
-    priceMinorSar: 111900,
-    lookupKey: 'zeyoo_scale_monthly',
-    maxActiveCampaigns: null,
-    platformFeeBps: 500,
-    allowsPrivateCampaigns: true,
+    key: PERKS_PLAN_KEY,
+    name: 'Zeyoo Perks',
+    priceMinorUsd: 4900,
+    lookupKey: 'zeyoo_perks_monthly',
   },
 ];
+
+/** Zeyoo's fee on every Cash campaign, added to the budget at funding (500 = 5%). */
+export const CASH_FEE_BPS = 500;
 
 export function planDefinition(key: string): PlanDefinition | undefined {
   return PLAN_CATALOG.find((plan) => plan.key === key);

@@ -24,7 +24,7 @@ export class CampaignCloseHandler implements OnModuleInit {
   }
 
   async returnUnspent(campaign: Campaign, closedByUserId: string): Promise<void> {
-    if (campaign.currencyCode !== WALLET_CURRENCY) return;
+    if (campaign.kind !== 'CASH' || campaign.currencyCode !== WALLET_CURRENCY) return;
     if ((await this.refunds.refundableMinor(campaign.id)) <= 0) return;
     await this.refunds.refundUnspent(campaign.id, closedByUserId);
   }

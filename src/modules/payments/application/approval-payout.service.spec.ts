@@ -1,7 +1,7 @@
 import { MetricsUnavailableError } from '@modules/social/social.public';
 import { ApprovalPayoutService } from './approval-payout.service';
 
-const CAMPAIGN = { id: 'campaign-1', organizationId: 'org-1', currencyCode: 'USD' };
+const CAMPAIGN = { id: 'campaign-1', organizationId: 'org-1', currencyCode: 'USD', kind: 'CASH' };
 const SUBMISSION = {
   submissionId: 'sub-1',
   campaignId: 'campaign-1',
@@ -18,12 +18,15 @@ function build({
   fetch = jest.fn(),
   sync = jest.fn().mockResolvedValue({ results: [] }),
   status = 'APPROVED',
+  campaign = CAMPAIGN,
 }: {
   recorded?: Map<string, unknown>;
   fetch?: jest.Mock;
   sync?: jest.Mock;
   status?: string;
+  campaign?: typeof CAMPAIGN;
 } = {}) {
+  const recheckViews = jest.fn().mockResolvedValue(undefined);
   const payCreator = jest
     .fn()
     .mockResolvedValue({ creatorUserId: 'creator-1', views: 10_000, creditedNowMinor: 5_000 });
@@ -32,7 +35,7 @@ function build({
     .fn()
     .mockResolvedValue({ id: 'sub-1', campaignId: 'campaign-1', creatorUserId: 'creator-1' });
   const service = new ApprovalPayoutService(
-    { requireCampaign: jest.fn().mockResolvedValue(CAMPAIGN) } as never,
+    { requireCampaign: jest.fn().mockResolvedValue(campaign) } as never,
     { assertMember: jest.fn().mockResolvedValue(undefined) } as never,
     { withLatestLink: jest.fn().mockResolvedValue({ ...SUBMISSION, status }) } as never,
     { review } as never,
@@ -40,8 +43,9 @@ function build({
     { fetchForPost: fetch } as never,
     { quote, payCreator } as never,
     { syncSubmission: sync } as never,
+    { recheckViews } as never,
   );
-  return { service, quote, review, payCreator };
+  return { service, quote, review, payCreator, recheckViews, sync };
 }
 
 describe('ApprovalPayoutService', () => {
@@ -120,5 +124,32 @@ describe('ApprovalPayoutService', () => {
       'Only an approved submission can be paid.',
     );
     expect(payCreator).not.toHaveBeenCalled();
+  });
+
+  it('approves a Perk post without paying, and checks its views for the voucher', async () => {
+    const perk = { ...CAMPAIGN, kind: 'PERK' };
+    const sync = jest.fn().mockResolvedValue({
+      results: [
+        {
+          submissionId: 'sub-1',
+          platform: 'TIKTOK',
+          outcome: { status: 'RECORDED', platform: 'TIKTOK', views: 1_200 },
+        },
+      ],
+    });
+    const { service, payCreator, recheckViews } = build({ campaign: perk, sync });
+
+    const result = await service.approveAndPay('sub-1', 'brand-user');
+
+    expect(payCreator).not.toHaveBeenCalled();
+    expect(recheckViews).toHaveBeenCalledWith('sub-1');
+    expect(result).toMatchObject({ reward: 'PERK', paidNowMinor: 0, views: 1_200 });
+  });
+
+  it('never quotes or pays cash on a Perk campaign', async () => {
+    const { service } = build({ campaign: { ...CAMPAIGN, kind: 'PERK' } });
+
+    await expect(service.preview('sub-1', 'brand-user')).rejects.toThrow('not cash');
+    await expect(service.payForNewViews('sub-1', 'brand-user')).rejects.toThrow('not cash');
   });
 });

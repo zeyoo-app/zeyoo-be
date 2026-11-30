@@ -4,8 +4,9 @@ import { z } from 'zod';
 // Which client opened the hosted Stripe page: decides where Stripe sends the person back.
 const returnClient = z.enum(['web', 'app']).default('web');
 
+// Zeyoo Perks is the only plan; `planKey` is accepted for older clients and ignored.
 export const subscribeSchema = z.object({
-  planKey: z.string().min(1),
+  planKey: z.literal('perks').optional(),
   client: returnClient,
 });
 

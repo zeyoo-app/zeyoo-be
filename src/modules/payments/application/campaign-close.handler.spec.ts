@@ -17,7 +17,8 @@ function build(unspent: number): {
   return { handler, calls, refundUnspent };
 }
 
-const campaign = (currencyCode: string): Campaign => ({ id: 'c1', currencyCode }) as Campaign;
+const campaign = (currencyCode: string): Campaign =>
+  ({ id: 'c1', kind: 'CASH', currencyCode }) as Campaign;
 
 describe('CampaignCloseHandler', () => {
   it('returns the unpaid rest of a USD budget to the wallet, paying nobody on its own', async () => {
