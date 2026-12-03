@@ -93,6 +93,19 @@ describe('UploadsService.storeImage', () => {
     expect(put).toHaveBeenCalledWith(result.key, PNG_BYTES, 'image/jpeg');
   });
 
+  it.each([
+    ['image/heif', 'image/heic', '.heic'],
+    ['image/jpg', 'image/jpeg', '.jpg'],
+  ])('accepts %s as %s', async (sent, stored, extension) => {
+    const { service, put } = setup();
+
+    const result = await service.storeImage(OWNER, buildFile({ mimetype: sent }));
+
+    expect(result.contentType).toBe(stored);
+    expect(result.key.endsWith(extension)).toBe(true);
+    expect(put).toHaveBeenCalledWith(result.key, PNG_BYTES, stored);
+  });
+
   it('strips a trailing slash from the public base URL', async () => {
     const { service } = setup('https://cdn.test/');
 

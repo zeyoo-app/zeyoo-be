@@ -31,6 +31,13 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/heic': '.heic',
 };
 
+/** Names some phones and browsers use for the same formats. */
+const IMAGE_TYPE_ALIASES: Record<string, string> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+  'image/heif': 'image/heic',
+};
+
 const VIDEO_EXTENSIONS: Record<StartVideoUploadDto['contentType'], string> = {
   'video/mp4': '.mp4',
   'video/quicktime': '.mov',
@@ -64,13 +71,14 @@ export class UploadsService {
     if (!file) {
       throw new BadRequestException('Attach an image in the "file" field.');
     }
-    const extension = IMAGE_EXTENSIONS[file.mimetype];
+    const contentType = IMAGE_TYPE_ALIASES[file.mimetype] ?? file.mimetype;
+    const extension = IMAGE_EXTENSIONS[contentType];
     if (!extension) {
       throw new BadRequestException('Images must be JPEG, PNG, WebP or HEIC.');
     }
 
     const key = `${randomUUID()}${extension}`;
-    await this.storage.put(key, file.buffer, file.mimetype);
+    await this.storage.put(key, file.buffer, contentType);
 
     const url = `${this.publicBaseUrl}/${key}`;
     const asset = await this.prisma.mediaAsset.create({
@@ -86,7 +94,7 @@ export class UploadsService {
       id: asset.id,
       url,
       key,
-      contentType: file.mimetype,
+      contentType,
       size: file.size,
     };
   }

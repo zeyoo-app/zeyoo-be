@@ -5,6 +5,11 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { AppModule } from './app.module';
+import { useLocalDisk } from './modules/media/media.module';
+import {
+  LOCAL_ASSETS_DIR,
+  LOCAL_ASSETS_ROUTE,
+} from './modules/media/storage/local-disk-image-storage';
 import { Env } from './platform/config/env.schema';
 import { AllExceptionsFilter } from './platform/http/all-exceptions.filter';
 import { patchSwaggerForZod, setupSwagger } from './platform/openapi/setup-swagger';
@@ -35,6 +40,11 @@ async function bootstrap(): Promise<void> {
   app.enableCors({ origin: origins, credentials: true });
 
   setupSwagger(app);
+
+  // Development without R2: uploaded images are saved to disk and served from here.
+  if (useLocalDisk(settings)) {
+    app.useStaticAssets(LOCAL_ASSETS_DIR, { prefix: LOCAL_ASSETS_ROUTE });
+  }
 
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const port = config.get('PORT', { infer: true });
