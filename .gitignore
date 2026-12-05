@@ -19,3 +19,6 @@ uploads/
 .idea/
 .vscode/
 *.log
+
+# Images saved by the development disk storage (R2_BUCKET=local)
+.local-assets/
