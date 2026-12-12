@@ -2,12 +2,13 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { Env } from '@platform/config/env.schema';
+import { CurrencyPolicy } from '@platform/currency';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths, returnUrl, type ReturnClient } from '@platform/links';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { Money } from '../domain/money';
 import { PAYMENT_GATEWAY, PaymentGatewayPort } from '../domain/ports/payment-gateway.port';
-import { MAX_TOP_UP_MINOR, MIN_TOP_UP_MINOR, WALLET_CURRENCY } from '../domain/wallet';
+import { MAX_TOP_UP_MINOR, MIN_TOP_UP_MINOR } from '../domain/wallet';
 import { LedgerService } from './ledger.service';
 
 export interface TopUpCreated {
@@ -28,6 +29,7 @@ export class TopUpService {
     private readonly ledger: LedgerService,
     private readonly config: ConfigService<Env, true>,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGatewayPort,
+    private readonly currencies: CurrencyPolicy,
   ) {}
 
   async create(
@@ -35,13 +37,16 @@ export class TopUpService {
     requesterId: string,
     amountMinor: number,
     client: ReturnClient,
+    currencyCode?: string,
   ): Promise<TopUpCreated> {
+    // One wallet balance per currency; nothing is converted between them.
+    const currency = this.currencies.resolve(currencyCode);
     if (!Number.isInteger(amountMinor) || amountMinor < MIN_TOP_UP_MINOR) {
-      throw new BadRequestException(`The minimum top-up is $${MIN_TOP_UP_MINOR / 100}.`);
+      throw new BadRequestException(`The minimum top-up is ${MIN_TOP_UP_MINOR / 100} ${currency}.`);
     }
     if (amountMinor > MAX_TOP_UP_MINOR) {
       throw new BadRequestException(
-        `A single top-up can be at most $${(MAX_TOP_UP_MINOR / 100).toLocaleString('en-US')}.`,
+        `A single top-up can be at most ${(MAX_TOP_UP_MINOR / 100).toLocaleString('en-US')} ${currency}.`,
       );
     }
     await this.organizations.assertMember(organizationId, requesterId);
@@ -54,7 +59,7 @@ export class TopUpService {
           amountMinor,
           feeMinor: 0,
           feeLabel: '',
-          currencyCode: WALLET_CURRENCY,
+          currencyCode: currency,
           title: 'Zeyoo wallet top-up',
           successUrl: returnUrl(base, `${AppPaths.brandWallet}?topup=success`, client),
           cancelUrl: returnUrl(base, `${AppPaths.brandWallet}?topup=cancelled`, client),
@@ -64,7 +69,7 @@ export class TopUpService {
       data: {
         organizationId,
         amount: amountMinor,
-        currencyCode: WALLET_CURRENCY,
+        currencyCode: currency,
         stripeCheckoutId: checkout.reference,
         createdByUserId: requesterId,
       },
@@ -76,7 +81,7 @@ export class TopUpService {
     return {
       topUpId: topUp.id,
       amountMinor,
-      currencyCode: WALLET_CURRENCY,
+      currencyCode: currency,
       status: bypassStripe ? 'SUCCEEDED' : 'PENDING',
       checkoutUrl: checkout.url,
     };

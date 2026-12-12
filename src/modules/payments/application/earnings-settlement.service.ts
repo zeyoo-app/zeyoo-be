@@ -3,7 +3,8 @@ import { Campaign, RiskLevel } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
-import { assessEngagement, FraudService } from '@modules/fraud/fraud.public';
+import { PlatformSettingsService } from '@modules/entitlements/entitlements.public';
+import { assessEngagement, FraudService, RiskMonitorService } from '@modules/fraud/fraud.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { MetricService } from '@modules/social/social.public';
@@ -84,6 +85,7 @@ export interface PayoutQuote {
 }
 
 const MINOR_UNITS_PER_MAJOR = 100;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const NO_ENGAGEMENT = { views: 0, likes: 0, comments: 0, shares: 0 };
 
 /**
@@ -105,6 +107,8 @@ export class EarningsSettlementService {
     private readonly ledger: LedgerService,
     private readonly notifications: NotificationService,
     private readonly fraud: FraudService,
+    private readonly risk: RiskMonitorService,
+    private readonly settings: PlatformSettingsService,
   ) {}
 
   async settleCampaign(campaignId: string, requesterId: string): Promise<SettlementSummary> {
@@ -251,7 +255,8 @@ export class EarningsSettlementService {
         (await this.accrue(campaign, creatorUserId, creditMinor, alreadyAccrued));
       const creditedNowMinor = credited ? creditMinor : 0;
       if (credited) {
-        await this.notifyCredited(campaign, creatorUserId, creditMinor);
+        const availableAt = await this.holdForRisk(campaign, creatorUserId, creditMinor);
+        await this.notifyCredited(campaign, creatorUserId, creditMinor, availableAt);
       }
       budgetRemainingMinor -= creditedNowMinor;
       creators.push({
@@ -272,17 +277,48 @@ export class EarningsSettlementService {
     };
   }
 
+  /**
+   * Holds newly credited money for as long as the creator's risk level calls for
+   * (platform settings: 0 / 7 / 14 days by default). Returns when it can be withdrawn,
+   * or null when it is available at once.
+   */
+  private async holdForRisk(
+    campaign: Campaign,
+    creatorUserId: string,
+    creditMinor: number,
+  ): Promise<Date | null> {
+    const level = await this.risk.creatorRiskLevel(creatorUserId);
+    const days = await this.settings.riskDelayDays(level);
+    if (days <= 0) return null;
+    const availableAt = new Date(Date.now() + days * MS_PER_DAY);
+    await this.prisma.earningHold.create({
+      data: {
+        creatorUserId,
+        campaignId: campaign.id,
+        amount: creditMinor,
+        currencyCode: campaign.currencyCode,
+        riskLevel: level,
+        availableAt,
+      },
+    });
+    return availableAt;
+  }
+
   private notifyCredited(
     campaign: Campaign,
     creatorUserId: string,
     creditMinor: number,
+    availableAt: Date | null,
   ): Promise<void> {
     const amount = `${(creditMinor / MINOR_UNITS_PER_MAJOR).toFixed(2)} ${campaign.currencyCode}`;
+    const when = availableAt
+      ? ` It clears for withdrawal on ${availableAt.toISOString().slice(0, 10)}.`
+      : '';
     return this.notifications.notify({
       userId: creatorUserId,
       type: 'EARNING_CREDITED',
       title: `You earned ${amount}`,
-      body: `New views on "${campaign.title}" added ${amount} to your balance.`,
+      body: `New views on "${campaign.title}" added ${amount} to your balance.${when}`,
       link: AppPaths.creatorWallet,
     });
   }

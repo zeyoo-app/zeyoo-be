@@ -48,6 +48,10 @@ function setup(replies: ScriptedReply[]) {
   const provider = new FakeProvider(replies);
   const prisma = {
     aiRequest: { create: jest.fn().mockResolvedValue(undefined) },
+    contentIdeaSet: {
+      upsert: jest.fn().mockResolvedValue(undefined),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     membership: {
       findFirst: jest.fn().mockResolvedValue({ organization: { name: 'Nimbus Skincare' } }),
     },
@@ -175,16 +179,70 @@ describe('AiAssistantService', () => {
       talkingPoints: ['Texture close-up', 'How it feels'],
       format: '30-second talking head',
     };
-    const { service } = setup([{ text: JSON.stringify({ ideas: [idea, idea, idea] }) }]);
+    const { service, prisma } = setup([{ text: JSON.stringify({ ideas: [idea, idea, idea] }) }]);
     const context = await service.prepareContentIdeas('creator-1', {
       campaignId: 'c1',
+      focus: 'comedy',
       language: 'en',
     });
 
-    const result = await service.suggestContentIdeas('creator-1', context, run);
+    const result = await service.suggestContentIdeas('creator-1', 'c1', context, run);
 
     expect(result.data.ideas).toHaveLength(3);
     expect(result.meta.promptVersion).toBe('content-ideas@v1');
+    expect(prisma.contentIdeaSet.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId_campaignId: { userId: 'creator-1', campaignId: 'c1' } },
+        create: expect.objectContaining({ focus: 'comedy', language: 'en', ideas: result.data }),
+      }),
+    );
+  });
+
+  it('still returns ideas when saving them fails', async () => {
+    const idea = {
+      title: 'Morning routine',
+      hook: 'My 6am secret',
+      talkingPoints: ['Texture close-up', 'How it feels'],
+      format: '30-second talking head',
+    };
+    const { service, prisma } = setup([{ text: JSON.stringify({ ideas: [idea, idea, idea] }) }]);
+    prisma.contentIdeaSet.upsert.mockRejectedValue(new Error('db down'));
+    const context = await service.prepareContentIdeas('creator-1', { campaignId: 'c1', language: 'en' });
+
+    const result = await service.suggestContentIdeas('creator-1', 'c1', context, run);
+
+    expect(result.data.ideas).toHaveLength(3);
+  });
+
+  it('returns saved ideas, and hides ones that no longer match the output shape', async () => {
+    const idea = {
+      title: 'Morning routine',
+      hook: 'My 6am secret',
+      talkingPoints: ['Texture close-up', 'How it feels'],
+      format: '30-second talking head',
+    };
+    const { service, prisma } = setup([]);
+    const savedAt = new Date('2026-12-01T10:00:00Z');
+    prisma.contentIdeaSet.findUnique.mockResolvedValueOnce({
+      ideas: { ideas: [idea, idea, idea] },
+      focus: null,
+      language: 'en',
+      promptVersion: 'content-ideas@v1',
+      updatedAt: savedAt,
+    });
+    prisma.contentIdeaSet.findUnique.mockResolvedValueOnce({
+      ideas: { ideas: [{ title: 'x' }] },
+      focus: null,
+      language: 'en',
+      promptVersion: 'content-ideas@v0',
+      updatedAt: savedAt,
+    });
+
+    const saved = await service.savedContentIdeas('creator-1', 'c1');
+    expect(saved).toMatchObject({ focus: null, language: 'en', savedAt });
+    expect(saved?.data.ideas).toHaveLength(3);
+    await expect(service.savedContentIdeas('creator-1', 'c1')).resolves.toBeNull();
+    await expect(service.savedContentIdeas('creator-1', 'c2')).resolves.toBeNull();
   });
 
   it("tells the model the campaign is the brand's, not Zeyoo's", async () => {

@@ -55,6 +55,7 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   FRAUD_FLAGGED: 'View campaign',
   FRAUD_CLEARED: 'View campaign',
   FRAUD_CONFIRMED: 'View campaign',
+  FRAUD_RISK_ALERT: 'Review campaign',
   DISPUTE_UPDATED: 'View dispute',
   VERIFICATION_REVIEWED: 'View profile',
   PERK_PARTICIPANT_JOINED: 'View campaign',

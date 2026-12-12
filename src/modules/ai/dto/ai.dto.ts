@@ -39,6 +39,20 @@ export class ContentIdeasResultDto extends createZodDto(
   z.object({ data: contentIdeasOutput, meta: resultMeta }),
 ) {}
 
+export class SavedContentIdeasResultDto extends createZodDto(
+  z.object({
+    data: z
+      .object({
+        data: contentIdeasOutput,
+        focus: z.string().nullable(),
+        language: z.string(),
+        promptVersion: z.string(),
+        savedAt: z.string().datetime(),
+      })
+      .nullable(),
+  }),
+) {}
+
 export const updateAiSettingsSchema = z.object({
   provider: z.enum(['ollama', 'anthropic']),
   model: z.string().trim().min(1).max(200),

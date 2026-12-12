@@ -3,13 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { Env } from '@platform/config/env.schema';
 import { AppPaths, returnUrl, type ReturnClient } from '@platform/links';
+import { CurrencyPolicy } from '@platform/currency';
 import { PrismaService } from '@platform/database/prisma.service';
 import { CreatorProfileService } from '@modules/creators/creators.public';
 import { OrganizationService, UserService } from '@modules/iam/iam.public';
 import { PAYMENT_GATEWAY, PaymentGatewayPort } from '../domain/ports/payment-gateway.port';
-import { WALLET_CURRENCY } from '../domain/wallet';
 
-const DEFAULT_CURRENCY = 'USD';
 const DEFAULT_PAYOUT_COUNTRY = 'US';
 
 export interface MoneyView {
@@ -21,6 +20,10 @@ export interface WalletView {
   available: MoneyView;
   pending: MoneyView;
   held: MoneyView;
+  /** Recent earnings still waiting out the risk delay before they can be withdrawn. */
+  clearing: MoneyView;
+  /** When the next clearing amount becomes available; null when nothing is clearing. */
+  clearingUntil: string | null;
   lifetimeEarned: MoneyView;
   payoutConnected: boolean;
   /**
@@ -64,8 +67,10 @@ export interface OrganizationLedgerEntryView {
 export interface OrganizationTotals {
   monthlySpend: MoneyView;
   totalFunded: MoneyView;
-  /** Prepaid wallet balance, not yet committed to a campaign (USD). */
+  /** Prepaid wallet balance in the default currency, not yet committed to a campaign. */
   walletBalance: MoneyView;
+  /** The wallet's balance in every currency Zeyoo works in, default currency first. */
+  walletBalances: MoneyView[];
 }
 
 /**
@@ -85,13 +90,21 @@ function describeOrganizationEntry(
       return { kind: 'campaign', code: 'wallet_funding', description: 'Campaign paid from wallet' };
     }
     if (transactionType === 'WALLET_RETURN') {
-      return { kind: 'topup', code: 'wallet_return', description: 'Unspent budget returned to wallet' };
+      return {
+        kind: 'topup',
+        code: 'wallet_return',
+        description: 'Unspent budget returned to wallet',
+      };
     }
     return null;
   }
   if (transactionType === 'WALLET_FUNDING' || transactionType === 'WALLET_RETURN') return null;
   if (transactionType === 'CAMPAIGN_REFUND') {
-    return { kind: 'campaign', code: 'card_refund', description: 'Unspent budget refunded to card' };
+    return {
+      kind: 'campaign',
+      code: 'card_refund',
+      description: 'Unspent budget refunded to card',
+    };
   }
   return credit
     ? { kind: 'topup', code: 'card_funding', description: 'Campaign funding' }
@@ -110,21 +123,28 @@ export class WalletService {
     private readonly profiles: CreatorProfileService,
     private readonly config: ConfigService<Env, true>,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGatewayPort,
+    private readonly currencies: CurrencyPolicy,
   ) {}
 
   async getWallet(creatorUserId: string): Promise<WalletView> {
     const currency = await this.ownerCurrency('CREATOR', creatorUserId);
-    const [balance, earned, open, payoutAccount] = await Promise.all([
+    const [balance, earned, open, payoutAccount, clearing] = await Promise.all([
       this.balanceMinor('CREATOR', creatorUserId, currency),
       this.sumEntries('CREATOR', creatorUserId, currency, 'CREDIT'),
       this.openWithdrawals(creatorUserId, currency),
       this.prisma.payoutAccount.findUnique({ where: { creatorUserId } }),
+      this.clearingHolds(creatorUserId, currency),
     ]);
 
     return {
-      available: money(balance - open.requested - open.held, currency),
+      available: money(
+        Math.max(0, balance - open.requested - open.held - clearing.amount),
+        currency,
+      ),
       pending: money(open.requested, currency),
       held: money(open.held, currency),
+      clearing: money(clearing.amount, currency),
+      clearingUntil: clearing.nextAt?.toISOString() ?? null,
       lifetimeEarned: money(earned, currency),
       ...(await this.payoutState(payoutAccount?.stripeAccountId ?? null)),
     };
@@ -184,7 +204,10 @@ export class WalletService {
     await this.organizations.assertMember(organizationId, requesterId);
     const entries = await this.prisma.ledgerEntry.findMany({
       where: {
-        account: { ownerType: { in: ['ORGANIZATION', 'ORGANIZATION_WALLET'] }, ownerId: organizationId },
+        account: {
+          ownerType: { in: ['ORGANIZATION', 'ORGANIZATION_WALLET'] },
+          ownerId: organizationId,
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -195,7 +218,11 @@ export class WalletService {
     });
     return entries.flatMap((entry) => {
       const credit = entry.direction === 'CREDIT';
-      const reading = describeOrganizationEntry(entry.account.ownerType, entry.transaction.type, credit);
+      const reading = describeOrganizationEntry(
+        entry.account.ownerType,
+        entry.transaction.type,
+        credit,
+      );
       if (!reading) return [];
       return [
         {
@@ -214,20 +241,28 @@ export class WalletService {
     monthStart.setUTCDate(1);
     monthStart.setUTCHours(0, 0, 0, 0);
 
-    const [funded, spent, wallet] = await Promise.all([
+    const [funded, spent, wallets] = await Promise.all([
       this.sumEntries('ORGANIZATION', organizationId, currency, 'CREDIT'),
       this.sumEntries('ORGANIZATION', organizationId, currency, 'DEBIT', monthStart),
-      this.balanceMinor('ORGANIZATION_WALLET', organizationId, WALLET_CURRENCY),
+      Promise.all(
+        this.currencies.supported.map(async (code) =>
+          money(await this.balanceMinor('ORGANIZATION_WALLET', organizationId, code), code),
+        ),
+      ),
     ]);
     return {
       monthlySpend: money(spent, currency),
       totalFunded: money(funded, currency),
-      walletBalance: money(wallet, WALLET_CURRENCY),
+      walletBalance: wallets[0],
+      walletBalances: wallets,
     };
   }
 
   /** Starts (or resumes) Stripe Connect onboarding; returns the hosted URL to send the creator to. */
-  async connectPayout(creatorUserId: string, client: ReturnClient = 'web'): Promise<{ url: string }> {
+  async connectPayout(
+    creatorUserId: string,
+    client: ReturnClient = 'web',
+  ): Promise<{ url: string }> {
     const base = this.config.get('APP_WEB_URL', { infer: true });
     const page = AppPaths.creatorPayoutMethod;
     const existing = await this.prisma.payoutAccount.findUnique({ where: { creatorUserId } });
@@ -270,7 +305,7 @@ export class WalletService {
       orderBy: { createdAt: 'desc' },
       select: { currencyCode: true },
     });
-    return account?.currencyCode ?? DEFAULT_CURRENCY;
+    return account?.currencyCode ?? this.currencies.default;
   }
 
   private async sumEntries(
@@ -300,6 +335,18 @@ export class WalletService {
       this.sumEntries(ownerType, ownerId, currencyCode, 'DEBIT'),
     ]);
     return credited - debited;
+  }
+
+  private async clearingHolds(
+    creatorUserId: string,
+    currencyCode: string,
+  ): Promise<{ amount: number; nextAt: Date | null }> {
+    const result = await this.prisma.earningHold.aggregate({
+      _sum: { amount: true },
+      _min: { availableAt: true },
+      where: { creatorUserId, currencyCode, availableAt: { gt: new Date() } },
+    });
+    return { amount: result._sum.amount ?? 0, nextAt: result._min.availableAt ?? null };
   }
 
   private async openWithdrawals(

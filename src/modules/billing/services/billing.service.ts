@@ -13,11 +13,7 @@ import { Env } from '@platform/config/env.schema';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths, returnUrl, type ReturnClient } from '@platform/links';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
-import {
-  CASH_FEE_BPS,
-  EntitlementsService,
-  PERKS_PLAN_KEY,
-} from '@modules/entitlements/entitlements.public';
+import { EntitlementsService, PERKS_PLAN_KEY } from '@modules/entitlements/entitlements.public';
 import { MembershipService, OrganizationService } from '@modules/iam/iam.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { WalletService, type OrganizationLedgerEntryView } from '@modules/payments/payments.public';
@@ -231,11 +227,12 @@ export class BillingService {
   /** The billing summary on the subscription and wallet screens (P1, P21). */
   async getBilling(organizationId: string, requesterId: string): Promise<BrandBillingView> {
     await this.organizations.assertMember(organizationId, requesterId);
-    const [subscription, paymentMethod, totals, perks] = await Promise.all([
+    const [subscription, paymentMethod, totals, perks, entitlements] = await Promise.all([
       this.prisma.subscription.findUnique({ where: { organizationId } }),
       this.prisma.billingPaymentMethod.findUnique({ where: { organizationId } }),
       this.wallet.organizationTotals(organizationId),
       this.prisma.plan.findUnique({ where: { key: PERKS_PLAN_KEY } }),
+      this.entitlements.forOrganization(organizationId),
     ]);
     const perksPlan: PerksPlanState =
       subscription?.status === 'ACTIVE'
@@ -258,7 +255,7 @@ export class BillingService {
       walletBalance: totals.walletBalance,
       paymentMethodLast4: paymentMethod?.last4,
       paymentMethodBrand: paymentMethod?.brand ?? undefined,
-      cashFeeBps: CASH_FEE_BPS,
+      cashFeeBps: entitlements.cashFeeBps,
     };
   }
 

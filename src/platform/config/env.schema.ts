@@ -19,6 +19,9 @@ export const envSchema = z.object({
   // Stripe signs each webhook endpoint with its own secret. Set this when the billing
   // endpoint is registered separately; otherwise STRIPE_WEBHOOK_SECRET is used for both.
   STRIPE_BILLING_WEBHOOK_SECRET: z.string().optional(),
+  // Currencies Zeyoo works in, comma-separated; the first is the default. Any two-decimal
+  // currency Stripe can charge is allowed (see platform/currency). Launch: USD only.
+  SUPPORTED_CURRENCIES: z.string().default('USD'),
   // Temporary launch switch: records funding as succeeded and runs the normal
   // fulfillment path without contacting Stripe. Keep false once Stripe is live.
   PAYMENTS_BYPASS_STRIPE: z

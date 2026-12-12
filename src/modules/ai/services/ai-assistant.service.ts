@@ -10,7 +10,12 @@ import { LLM_CONFIG, LlmConfig } from '../llm/llm-config';
 import { LlmError } from '../llm/llm.types';
 import { LLM_PROVIDERS, ProviderRegistry } from '../llm/provider-registry';
 import { CampaignBriefDraft, campaignBriefV1 } from '../prompts/campaign-brief.v1';
-import { ContentIdeas, ContentIdeasContext, contentIdeasV1 } from '../prompts/content-ideas.v1';
+import {
+  ContentIdeas,
+  ContentIdeasContext,
+  contentIdeasOutput,
+  contentIdeasV1,
+} from '../prompts/content-ideas.v1';
 import { jsonSchemaOf, PromptTemplate, templateKey } from '../prompts/prompt-template';
 import { describeAiFailure } from './ai-errors';
 import { AiSettingsService } from './ai-settings.service';
@@ -25,6 +30,15 @@ export interface AiResultMeta {
 export interface AiResult<T> {
   data: T;
   meta: AiResultMeta;
+}
+
+/** The ideas a creator last generated for a campaign, kept so they need not pay again. */
+export interface SavedContentIdeas {
+  data: ContentIdeas;
+  focus: string | null;
+  language: string;
+  promptVersion: string;
+  savedAt: Date;
 }
 
 export interface RunOptions {
@@ -136,12 +150,61 @@ export class AiAssistantService {
     };
   }
 
-  suggestContentIdeas(
+  async suggestContentIdeas(
     userId: string,
+    campaignId: string,
     context: ContentIdeasContext,
     options: RunOptions,
   ): Promise<AiResult<ContentIdeas>> {
-    return this.execute(userId, contentIdeasV1, context, options);
+    const result = await this.execute(userId, contentIdeasV1, context, options);
+    await this.saveContentIdeas(userId, campaignId, context, result);
+    return result;
+  }
+
+  /** The creator's last ideas for this campaign, or null when there are none to show. */
+  async savedContentIdeas(userId: string, campaignId: string): Promise<SavedContentIdeas | null> {
+    const row = await this.prisma.contentIdeaSet.findUnique({
+      where: { userId_campaignId: { userId, campaignId } },
+    });
+    if (!row) {
+      return null;
+    }
+    // Ideas saved under an older output shape are not shown rather than shown broken.
+    const parsed = contentIdeasOutput.safeParse(row.ideas);
+    if (!parsed.success) {
+      return null;
+    }
+    return {
+      data: parsed.data,
+      focus: row.focus,
+      language: row.language,
+      promptVersion: row.promptVersion,
+      savedAt: row.updatedAt,
+    };
+  }
+
+  private async saveContentIdeas(
+    userId: string,
+    campaignId: string,
+    context: ContentIdeasContext,
+    result: AiResult<ContentIdeas>,
+  ): Promise<void> {
+    const fields = {
+      focus: context.focus ?? null,
+      language: context.language,
+      ideas: result.data,
+      promptVersion: result.meta.promptVersion,
+    };
+    // The creator already has the ideas on screen; a failed save must not fail the run.
+    await this.prisma.contentIdeaSet
+      .upsert({
+        where: { userId_campaignId: { userId, campaignId } },
+        create: { userId, campaignId, ...fields },
+        update: fields,
+      })
+      .catch((error: unknown) => {
+        this.logger.error(`Could not save content ideas: ${(error as Error).message}`);
+      });
   }
 
   private async execute<TContext, TOutput>(

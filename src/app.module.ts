@@ -3,6 +3,7 @@ import { AccountModule } from '@modules/account/account.module';
 import { AuthPlatformModule } from '@platform/auth';
 import { AppConfigModule } from '@platform/config/app-config.module';
 import { PrismaModule } from '@platform/database/prisma.module';
+import { CurrencyModule } from '@platform/currency';
 import { GeoModule } from '@platform/geo';
 import { HealthModule } from '@platform/health/health.module';
 import { SchedulingModule } from '@platform/scheduling';
@@ -33,6 +34,7 @@ import { SubmissionsModule } from '@modules/submissions/submissions.public';
     MailModule,
     SmsModule,
     GeoModule,
+    CurrencyModule,
     SchedulingModule,
     HealthModule,
     IamModule,

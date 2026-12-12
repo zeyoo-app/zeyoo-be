@@ -1,3 +1,4 @@
+import { CurrencyPolicy } from '@platform/currency';
 import { Campaign } from '@prisma/client';
 import { CampaignCloseHandler } from './campaign-close.handler';
 
@@ -13,6 +14,7 @@ function build(unspent: number): {
   const handler = new CampaignCloseHandler(
     { onClosed: jest.fn() } as never,
     { refundableMinor: jest.fn().mockResolvedValue(unspent), refundUnspent } as never,
+    new CurrencyPolicy(['USD']) as never,
   );
   return { handler, calls, refundUnspent };
 }

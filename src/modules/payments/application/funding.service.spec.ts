@@ -1,3 +1,4 @@
+import { CurrencyPolicy } from '@platform/currency';
 import { FundingService } from './funding.service';
 
 describe('FundingService', () => {
@@ -36,6 +37,7 @@ describe('FundingService', () => {
       { forOrganization: jest.fn().mockResolvedValue({ cashFeeBps: 500 }) } as never,
       config as never,
       gateway as never,
+      new CurrencyPolicy(['USD']) as never,
     );
 
     const result = await service.createForCampaign('campaign-1', 'user-1', 50_000, 'web');
@@ -107,6 +109,7 @@ describe('FundingService with Stripe Checkout', () => {
       { forOrganization: jest.fn().mockResolvedValue({ cashFeeBps: 500 }) } as never,
       config as never,
       { createFundingCheckout } as never,
+      new CurrencyPolicy(['USD']) as never,
     );
     return { service, createFundingCheckout, create };
   }
@@ -159,14 +162,12 @@ describe('FundingService.fundFromWallet', () => {
     const service = new FundingService(
       { campaignFunding: { create } } as never,
       {
-        requireCampaign: jest
-          .fn()
-          .mockResolvedValue({
-            id: 'campaign-1',
-            organizationId: 'org-1',
-            currencyCode,
-            kind: 'CASH',
-          }),
+        requireCampaign: jest.fn().mockResolvedValue({
+          id: 'campaign-1',
+          organizationId: 'org-1',
+          currencyCode,
+          kind: 'CASH',
+        }),
       } as never,
       { assertMember: jest.fn().mockResolvedValue(undefined) } as never,
       {
@@ -176,6 +177,7 @@ describe('FundingService.fundFromWallet', () => {
       { forOrganization: jest.fn().mockResolvedValue({ cashFeeBps: 500 }) } as never,
       { get: jest.fn() } as never,
       {} as never,
+      new CurrencyPolicy(['USD']) as never,
     );
     return { service, create, recordWalletFunding };
   }
@@ -215,9 +217,11 @@ describe('FundingService.fundFromWallet', () => {
     expect(recordWalletFunding).not.toHaveBeenCalled();
   });
 
-  it('refuses a campaign in another currency than the wallet', async () => {
+  it('refuses a campaign in a currency Zeyoo does not work in', async () => {
     const { service } = build(1_000_000, 'SAR');
 
-    await expect(service.fundFromWallet('campaign-1', 'user-1', 50_000)).rejects.toThrow('by card');
+    await expect(service.fundFromWallet('campaign-1', 'user-1', 50_000)).rejects.toThrow(
+      "Change this campaign's currency",
+    );
   });
 });

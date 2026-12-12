@@ -1,8 +1,9 @@
 import { EntitlementsService } from './entitlements.service';
 
-function build(subscription: unknown): EntitlementsService {
+function build(subscription: unknown, cashFeeBps = 500): EntitlementsService {
   const prisma = { subscription: { findUnique: jest.fn().mockResolvedValue(subscription) } };
-  return new EntitlementsService(prisma as never);
+  const settings = { cashFeeBpsFor: jest.fn().mockResolvedValue(cashFeeBps) };
+  return new EntitlementsService(prisma as never, settings as never);
 }
 
 describe('EntitlementsService', () => {
@@ -24,7 +25,13 @@ describe('EntitlementsService', () => {
     });
   });
 
-  it('takes the same 5% Cash fee from every company, rounded to the minor unit', () => {
+  it('uses the fee staff set for the company', async () => {
+    await expect(build(null, 300).forOrganization('org-1')).resolves.toMatchObject({
+      cashFeeBps: 300,
+    });
+  });
+
+  it('rounds the fee to the minor unit', () => {
     expect(EntitlementsService.feeMinor(50_000)).toBe(2_500);
     expect(EntitlementsService.feeMinor(333)).toBe(17);
     expect(EntitlementsService.feeMinor(100_000, 1000)).toBe(10_000);

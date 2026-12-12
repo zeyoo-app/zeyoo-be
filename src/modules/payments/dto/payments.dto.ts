@@ -31,6 +31,8 @@ export class PayoutConnectDto extends createZodDto(payoutConnectSchema) {}
 
 export const walletTopUpSchema = z.object({
   amountMinor: z.number().int().positive(),
+  // Which wallet balance to add to; defaults to Zeyoo's default currency (USD).
+  currencyCode: z.string().regex(CURRENCY_PATTERN).optional(),
   // Which client opened Stripe Checkout: decides where Stripe sends the brand back.
   client: z.enum(['web', 'app']).default('web'),
 });
@@ -42,3 +44,12 @@ export const walletFundingSchema = z.object({
 });
 
 export class WalletFundingDto extends createZodDto(walletFundingSchema) {}
+
+export const budgetTransferSchema = z.object({
+  amountMinor: z.number().int().positive(),
+  // Another of the brand's Cash campaigns; omit to move the budget back to the wallet.
+  toCampaignId: z.string().uuid().optional(),
+  reason: z.string().trim().min(3).max(300),
+});
+
+export class BudgetTransferDto extends createZodDto(budgetTransferSchema) {}

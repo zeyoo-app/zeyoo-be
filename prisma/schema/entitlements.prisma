@@ -1,0 +1,32 @@
+// Entitlements module.
+// Owns the platform-wide money settings staff edit in the admin console, and the
+// per-company fee agreements that override them.
+
+// One row (id "default"). Read on every funding quote, so changes apply to the next
+// payment; money already paid keeps the fee it was charged with.
+model PlatformSettings {
+  id                  String   @id @default("default")
+  // Zeyoo's fee on a Cash campaign budget, in basis points (500 = 5%).
+  cashFeeBps          Int      @default(500)
+  // How long a creator's new earnings wait before they can be withdrawn, by the
+  // creator's risk level (see payments' earning holds).
+  riskDelayLowDays    Int      @default(0)
+  riskDelayMediumDays Int      @default(7)
+  riskDelayHighDays   Int      @default(14)
+  updatedByUserId     String?  @db.Uuid
+  updatedAt           DateTime @updatedAt
+
+  @@map("platform_settings")
+}
+
+// A negotiated Cash campaign fee for one company, in place of the platform default.
+model OrganizationFeeOverride {
+  organizationId String   @id @db.Uuid
+  cashFeeBps     Int
+  reason         String
+  setByUserId    String   @db.Uuid
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("organization_fee_overrides")
+}

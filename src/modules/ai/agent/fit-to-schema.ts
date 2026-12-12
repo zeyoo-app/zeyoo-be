@@ -61,8 +61,7 @@ function unwrap(schema: ZodTypeAny): ZodTypeAny {
 function limit(schema: ZodTypeAny, kind: 'min' | 'max'): number | undefined {
   if (!(schema instanceof z.ZodString)) return undefined;
   const check = schema._def.checks.find((candidate) => candidate.kind === kind) as
-    | { value: number }
-    | undefined;
+    { value: number } | undefined;
   return check?.value;
 }
 
