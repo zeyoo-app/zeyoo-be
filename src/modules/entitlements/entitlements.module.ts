@@ -1,8 +1,11 @@
 import { Module } from '@nestjs/common';
+import { AdminSettingsController } from './controllers/admin-settings.controller';
 import { EntitlementsService } from './services/entitlements.service';
+import { PlatformSettingsService } from './services/platform-settings.service';
 
 @Module({
-  providers: [EntitlementsService],
-  exports: [EntitlementsService],
+  controllers: [AdminSettingsController],
+  providers: [EntitlementsService, PlatformSettingsService],
+  exports: [EntitlementsService, PlatformSettingsService],
 })
 export class EntitlementsModule {}

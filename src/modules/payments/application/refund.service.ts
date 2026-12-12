@@ -4,12 +4,12 @@ import { CampaignFunding, CampaignRefund } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Env } from '@platform/config/env.schema';
 import { AppPaths } from '@platform/links';
+import { CurrencyPolicy } from '@platform/currency';
 import { PrismaService } from '@platform/database/prisma.service';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { Money } from '../domain/money';
 import { PAYMENT_GATEWAY, PaymentGatewayPort } from '../domain/ports/payment-gateway.port';
-import { WALLET_CURRENCY } from '../domain/wallet';
 import { LedgerService } from './ledger.service';
 
 const MINOR_UNITS_PER_MAJOR = 100;
@@ -34,6 +34,7 @@ export class RefundService {
     private readonly notifications: NotificationService,
     private readonly config: ConfigService<Env, true>,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGatewayPort,
+    private readonly currencies: CurrencyPolicy,
   ) {}
 
   async refundableMinor(campaignId: string): Promise<number> {
@@ -62,11 +63,13 @@ export class RefundService {
       where: { campaignId, status: 'SUCCEEDED' },
       orderBy: { createdAt: 'desc' },
     });
-    const toWallet = campaign.currencyCode === WALLET_CURRENCY;
+    const toWallet = this.currencies.isSupported(campaign.currencyCode);
     let refunded = 0;
     let count = 0;
     for (const funding of fundings) {
       if (remaining <= 0) break;
+      // Budget moved in from another campaign has no card payment of its own to refund.
+      if (!toWallet && funding.budgetTransferId) continue;
       const available = await this.refundableOn(funding);
       const amount = Math.min(available, remaining);
       if (amount <= 0) continue;

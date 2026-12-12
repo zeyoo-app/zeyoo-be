@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { MetricSnapshot, MetricSource, SocialPlatform } from '@prisma/client';
 import { UnifiedPostMetrics } from '../domain/unified-metrics';
 import { PrismaService } from '@platform/database/prisma.service';
@@ -24,6 +24,9 @@ export interface SnapshotReading {
 
 @Injectable()
 export class MetricService {
+  private readonly logger = new Logger(MetricService.name);
+  private readonly recordedListeners: ((snapshot: MetricSnapshot) => Promise<void>)[] = [];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly campaigns: CampaignService,
@@ -44,9 +47,9 @@ export class MetricService {
 
   // Records one reading of a submission's post. Counts a platform does not report
   // are stored as 0, matching the snapshot columns.
-  recordSnapshot(reading: SnapshotReading): Promise<MetricSnapshot> {
+  async recordSnapshot(reading: SnapshotReading): Promise<MetricSnapshot> {
     const { metrics } = reading;
-    return this.prisma.metricSnapshot.create({
+    const snapshot = await this.prisma.metricSnapshot.create({
       data: {
         campaignId: reading.campaignId,
         creatorUserId: reading.creatorUserId,
@@ -60,6 +63,23 @@ export class MetricService {
         capturedAt: metrics.capturedAt,
       },
     });
+    // The reading is stored either way; a follow-up that fails is logged, not surfaced.
+    for (const listener of this.recordedListeners) {
+      try {
+        await listener(snapshot);
+      } catch (error) {
+        this.logger.error(`After recording snapshot ${snapshot.id}: ${String(error)}`);
+      }
+    }
+    return snapshot;
+  }
+
+  /**
+   * Lets another module act on each new reading (fraud re-assesses the creator's risk).
+   * A registration hook rather than a dependency, so social stays below fraud.
+   */
+  onRecorded(listener: (snapshot: MetricSnapshot) => Promise<void>): void {
+    this.recordedListeners.push(listener);
   }
 
   async listForCampaign(campaignId: string, requesterId: string): Promise<MetricSnapshot[]> {

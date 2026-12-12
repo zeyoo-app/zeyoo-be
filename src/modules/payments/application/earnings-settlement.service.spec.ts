@@ -18,6 +18,8 @@ interface Setup {
   accrued?: Record<string, number>;
   campaign?: Partial<typeof CAMPAIGN>;
   pausedCreators?: string[];
+  riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
+  delayDays?: number;
 }
 
 function build({
@@ -27,10 +29,14 @@ function build({
   accrued = {},
   campaign = {},
   pausedCreators = [],
+  riskLevel = 'LOW',
+  delayDays = 0,
 }: Setup = {}): {
   service: EarningsSettlementService;
   ledger: { recordEarning: jest.Mock };
   earnings: Map<string, number>;
+  holds: jest.Mock;
+  notify: jest.Mock;
 } {
   const earnings = new Map(Object.entries(accrued));
   const prisma = {
@@ -49,7 +55,9 @@ function build({
         earnings.set(data.creatorUserId, data.accruedAmount);
       }),
     },
+    earningHold: { create: jest.fn().mockResolvedValue({}) },
   };
+  const notify = jest.fn().mockResolvedValue(undefined);
   const ledger = { recordEarning: jest.fn().mockResolvedValue(undefined) };
   const service = new EarningsSettlementService(
     prisma as never,
@@ -61,16 +69,39 @@ function build({
     } as never,
     { totalSucceededMinor: jest.fn().mockResolvedValue(fundedMinor) } as never,
     ledger as never,
-    { notify: jest.fn().mockResolvedValue(undefined) } as never,
+    { notify } as never,
     {
       pausedCreatorIds: jest.fn().mockResolvedValue(new Set(pausedCreators)),
       pausedCampaignIds: jest.fn().mockResolvedValue(new Set()),
     } as never,
+    { creatorRiskLevel: jest.fn().mockResolvedValue(riskLevel) } as never,
+    { riskDelayDays: jest.fn().mockResolvedValue(delayDays) } as never,
   );
-  return { service, ledger, earnings };
+  return { service, ledger, earnings, holds: prisma.earningHold.create, notify };
 }
 
 describe('EarningsSettlementService', () => {
+  it("makes a low-risk creator's earnings available at once", async () => {
+    const { service, holds } = build({ views: { 'creator-1': 20_000 } });
+    await service.settleCampaign('campaign-1', 'brand-user');
+    expect(holds).not.toHaveBeenCalled();
+  });
+
+  it("holds a risky creator's new earnings for the configured days", async () => {
+    const { service, holds, notify } = build({
+      views: { 'creator-1': 20_000 },
+      riskLevel: 'MEDIUM',
+      delayDays: 7,
+    });
+    const before = Date.now();
+    await service.settleCampaign('campaign-1', 'brand-user');
+    const data = holds.mock.calls[0][0].data;
+    expect(data).toMatchObject({ creatorUserId: 'creator-1', riskLevel: 'MEDIUM' });
+    expect(data.amount).toBeGreaterThan(0);
+    expect(data.availableAt.getTime()).toBeGreaterThanOrEqual(before + 7 * 86_400_000);
+    expect(notify.mock.calls[0][0].body).toContain('clears for withdrawal');
+  });
+
   it('credits an approved creator for their views', async () => {
     const { service, ledger } = build({ views: { 'creator-1': 20_000 } });
 
@@ -213,6 +244,8 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       {} as never,
       {} as never,
       { pausedCampaignIds: jest.fn().mockResolvedValue(new Set(['campaign-1'])) } as never,
+      {} as never,
+      {} as never,
     );
 
     const earnings = await service.getCreatorEarnings('creator-1');
@@ -240,6 +273,8 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       {} as never,
       {} as never,
       { campaignIdsForCreator: jest.fn().mockResolvedValue([]) } as never,
+      {} as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

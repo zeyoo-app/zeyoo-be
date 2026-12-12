@@ -1,3 +1,4 @@
+import { CurrencyPolicy } from '@platform/currency';
 import { ConflictException } from '@nestjs/common';
 import { RefundService } from './refund.service';
 
@@ -71,6 +72,7 @@ function build({
     { notify } as never,
     { get: jest.fn().mockReturnValue(bypass) } as never,
     { refundPayment } as never,
+    new CurrencyPolicy(['USD']) as never,
   );
   return { service, refundPayment, recordRefund, recordReturnToWallet, notify, created, updated };
 }
@@ -123,7 +125,7 @@ describe('RefundService', () => {
     expect(recordRefund).toHaveBeenCalled();
   });
 
-  it('returns a USD campaign\'s unspent budget to the wallet, not the card', async () => {
+  it("returns a USD campaign's unspent budget to the wallet, not the card", async () => {
     const { service, refundPayment, recordRefund, recordReturnToWallet, created, notify } = build({
       currencyCode: 'USD',
     });
@@ -143,7 +145,10 @@ describe('RefundService', () => {
       expect.objectContaining({ data: expect.objectContaining({ status: 'SUCCEEDED' }) }),
     );
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Unspent budget back in your wallet', link: '/brand/wallet' }),
+      expect.objectContaining({
+        title: 'Unspent budget back in your wallet',
+        link: '/brand/wallet',
+      }),
     );
   });
 });

@@ -97,6 +97,8 @@ model CampaignFunding {
   currencyCode   String
   status         FundingStatus @default(PENDING)
   stripePaymentIntentId String  @unique
+  // Set when this funding is budget moved in from another of the brand's campaigns.
+  budgetTransferId String?     @db.Uuid
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -168,6 +170,8 @@ model CampaignRefund {
   currencyCode    String
   status          RefundStatus @default(PENDING)
   stripeRefundId  String?
+  // Set when this is budget moved out to another campaign or the wallet, not a refund.
+  budgetTransferId String?     @db.Uuid
   createdByUserId String       @db.Uuid
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -193,4 +197,42 @@ model WalletTopUp {
 
   @@index([organizationId])
   @@map("wallet_top_ups")
+}
+
+// A brand moving unspent budget from one live Cash campaign to another of its campaigns,
+// or back to its wallet. The audit record of the move: who, how much, why. The money
+// itself moves as a CampaignRefund on the source and a CampaignFunding on the target
+// (both carrying this id), so every budget check reads it like any other funding.
+model BudgetTransfer {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @db.Uuid
+  fromCampaignId  String   @db.Uuid
+  // Null when the budget went back to the brand's wallet.
+  toCampaignId    String?  @db.Uuid
+  amount          Int // minor units
+  currencyCode    String
+  reason          String
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([fromCampaignId])
+  @@index([toCampaignId])
+  @@map("budget_transfers")
+}
+
+// Earnings credited to a creator that cannot be withdrawn until availableAt. How long
+// depends on the creator's risk level when the money was credited (platform settings).
+model EarningHold {
+  id            String    @id @default(uuid()) @db.Uuid
+  creatorUserId String    @db.Uuid
+  campaignId    String    @db.Uuid
+  amount        Int // minor units
+  currencyCode  String
+  riskLevel     RiskLevel
+  availableAt   DateTime
+  createdAt     DateTime  @default(now())
+
+  @@index([creatorUserId, availableAt])
+  @@map("earning_holds")
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import { CurrencyPolicy } from '@platform/currency';
 import { PrismaService } from '@platform/database/prisma.service';
 import { Env } from '@platform/config/env.schema';
 import { AppPaths, appUrl, returnUrl, type ReturnClient } from '@platform/links';
@@ -9,7 +10,6 @@ import { EntitlementsService } from '@modules/entitlements/entitlements.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { Money } from '../domain/money';
 import { PAYMENT_GATEWAY, PaymentGatewayPort } from '../domain/ports/payment-gateway.port';
-import { WALLET_CURRENCY } from '../domain/wallet';
 import { KeyedLock } from './keyed-lock';
 import { LedgerService } from './ledger.service';
 
@@ -49,6 +49,7 @@ export class FundingService {
     private readonly entitlements: EntitlementsService,
     private readonly config: ConfigService<Env, true>,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGatewayPort,
+    private readonly currencies: CurrencyPolicy,
   ) {}
 
   async createForCampaign(
@@ -63,6 +64,7 @@ export class FundingService {
     const campaign = await this.campaigns.requireCampaign(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
     assertCashCampaign(campaign.kind);
+    this.assertCurrencyAccepted(campaign.currencyCode);
 
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
     const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
@@ -120,19 +122,13 @@ export class FundingService {
     const campaign = await this.campaigns.requireCampaign(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
     assertCashCampaign(campaign.kind);
-    if (campaign.currencyCode !== WALLET_CURRENCY) {
-      throw new ConflictException(
-        `Your wallet holds ${WALLET_CURRENCY}; pay for this ${campaign.currencyCode} campaign by card.`,
-      );
-    }
+    this.assertCurrencyAccepted(campaign.currencyCode);
+    const currency = campaign.currencyCode;
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
     const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
 
     return this.walletLock.run(campaign.organizationId, async () => {
-      const balance = await this.ledger.walletBalanceMinor(
-        campaign.organizationId,
-        WALLET_CURRENCY,
-      );
+      const balance = await this.ledger.walletBalanceMinor(campaign.organizationId, currency);
       if (balance < amountMinor + feeMinor) {
         throw new ConflictException(
           'Your wallet balance does not cover this budget and the Zeyoo fee. Add funds or pay by card.',
@@ -144,7 +140,7 @@ export class FundingService {
           organizationId: campaign.organizationId,
           amount: amountMinor,
           feeAmount: feeMinor,
-          currencyCode: WALLET_CURRENCY,
+          currencyCode: currency,
           status: 'SUCCEEDED',
           stripePaymentIntentId: `wallet_${randomUUID()}`,
         },
@@ -152,8 +148,8 @@ export class FundingService {
       });
       await this.ledger.recordWalletFunding(
         campaign.organizationId,
-        Money.of(amountMinor, WALLET_CURRENCY),
-        Money.of(feeMinor, WALLET_CURRENCY),
+        Money.of(amountMinor, currency),
+        Money.of(feeMinor, currency),
         funding.id,
       );
       return {
@@ -161,7 +157,7 @@ export class FundingService {
         checkoutUrl: null,
         amountMinor,
         feeMinor,
-        currencyCode: WALLET_CURRENCY,
+        currencyCode: currency,
         status: 'SUCCEEDED' as const,
       };
     });
@@ -243,6 +239,15 @@ export class FundingService {
       }),
     ]);
     return (funded._sum.amount ?? 0) - (refunded._sum.amount ?? 0);
+  }
+
+  /** A campaign in a currency Zeyoo no longer works in cannot take new money. */
+  private assertCurrencyAccepted(currencyCode: string): void {
+    if (!this.currencies.isSupported(currencyCode)) {
+      throw new ConflictException(
+        `Zeyoo takes payments in ${this.currencies.supported.join(', ')}. Change this campaign's currency before funding it.`,
+      );
+    }
   }
 
   /**

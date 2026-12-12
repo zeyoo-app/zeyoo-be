@@ -1,3 +1,4 @@
+import { CurrencyPolicy } from '@platform/currency';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Campaign, CampaignPerk, CampaignStatus, CampaignVisibility } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
@@ -141,7 +142,16 @@ function setup(campaign: TestCampaign): { service: CampaignService; mocks: Mocks
   } as unknown as OrganizationService;
   const categories = { assertExists: jest.fn() } as unknown as CategoryService;
   const entitlements = { forOrganization: mocks.plan } as unknown as EntitlementsService;
-  return { service: new CampaignService(prisma, organizations, categories, entitlements), mocks };
+  return {
+    service: new CampaignService(
+      prisma,
+      organizations,
+      categories,
+      entitlements,
+      new CurrencyPolicy(['USD']),
+    ),
+    mocks,
+  };
 }
 
 describe('CampaignService lifecycle guards', () => {

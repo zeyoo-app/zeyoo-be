@@ -42,3 +42,23 @@ model AiSetting {
 
   @@map("ai_settings")
 }
+
+// The latest content ideas a creator generated for a campaign, so they can come back
+// to them on any device without paying for another run. One row per creator and
+// campaign; a new run replaces it.
+model ContentIdeaSet {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  campaignId    String   @db.Uuid
+  // The creator's optional angle and the language the ideas were written in.
+  focus         String?
+  language      String
+  // The validated ideas, as the content-ideas prompt returned them.
+  ideas         Json
+  promptVersion String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, campaignId])
+  @@map("content_idea_sets")
+}

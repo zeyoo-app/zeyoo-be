@@ -30,3 +30,18 @@ model FraudCase {
   @@index([campaignId])
   @@map("fraud_cases")
 }
+
+// A creator's latest engagement risk on a campaign, worked out from each new view
+// reading. Kept so a rise (LOW → MEDIUM → HIGH) alerts the brand once, not on every sync.
+model CreatorRiskState {
+  campaignId    String    @db.Uuid
+  creatorUserId String    @db.Uuid
+  level         RiskLevel
+  // When the level last went up; the brand's alert is sent then.
+  raisedAt      DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@id([campaignId, creatorUserId])
+  @@index([creatorUserId])
+  @@map("creator_risk_states")
+}

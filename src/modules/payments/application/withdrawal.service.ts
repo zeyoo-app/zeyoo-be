@@ -11,10 +11,13 @@ import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
 import { Money } from '../domain/money';
 import { PAYMENT_GATEWAY, PaymentGatewayPort } from '../domain/ports/payment-gateway.port';
+import { RiskMonitorService } from '@modules/fraud/fraud.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { LedgerService } from './ledger.service';
 
 const OPEN_STATUSES = ['REQUESTED', 'HELD'] as const;
+const HIGH_RISK_HOLD_REASON =
+  'Your account is under a fraud review, so a member of our team checks each withdrawal before it is paid.';
 
 @Injectable()
 export class WithdrawalService {
@@ -22,6 +25,7 @@ export class WithdrawalService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly notifications: NotificationService,
+    private readonly risk: RiskMonitorService,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGatewayPort,
   ) {}
 
@@ -35,17 +39,34 @@ export class WithdrawalService {
     }
     const available = await this.availableMinor(creatorUserId, currencyCode);
     if (amountMinor > available) {
-      throw new ConflictException('Amount exceeds available balance.');
+      throw new ConflictException(
+        'Amount exceeds available balance. Recent earnings may still be clearing.',
+      );
     }
-    const payoutAccount = await this.prisma.payoutAccount.findUnique({ where: { creatorUserId } });
-    return this.prisma.withdrawal.create({
+    const [payoutAccount, level] = await Promise.all([
+      this.prisma.payoutAccount.findUnique({ where: { creatorUserId } }),
+      this.risk.creatorRiskLevel(creatorUserId),
+    ]);
+    // A high-risk creator's withdrawal waits on hold until a staff member reviews it.
+    const highRisk = level === 'HIGH';
+    const withdrawal = await this.prisma.withdrawal.create({
       data: {
         creatorUserId,
         amount: amountMinor,
         currencyCode,
         destinationAccountId: payoutAccount?.stripeAccountId ?? null,
+        ...(highRisk ? { status: 'HELD' as const, holdReason: HIGH_RISK_HOLD_REASON } : {}),
       },
     });
+    if (highRisk) {
+      await this.tell(
+        withdrawal,
+        'WITHDRAWAL_HELD',
+        'Your withdrawal is waiting for review',
+        HIGH_RISK_HOLD_REASON,
+      );
+    }
+    return withdrawal;
   }
 
   listOwn(creatorUserId: string): Promise<Withdrawal[]> {
@@ -163,11 +184,17 @@ export class WithdrawalService {
 
   private async availableMinor(creatorUserId: string, currencyCode: string): Promise<number> {
     const balance = await this.ledger.creatorBalanceMinor(creatorUserId, currencyCode);
-    const open = await this.prisma.withdrawal.aggregate({
-      _sum: { amount: true },
-      where: { creatorUserId, currencyCode, status: { in: [...OPEN_STATUSES] } },
-    });
-    return balance - (open._sum.amount ?? 0);
+    const [open, clearing] = await Promise.all([
+      this.prisma.withdrawal.aggregate({
+        _sum: { amount: true },
+        where: { creatorUserId, currencyCode, status: { in: [...OPEN_STATUSES] } },
+      }),
+      this.prisma.earningHold.aggregate({
+        _sum: { amount: true },
+        where: { creatorUserId, currencyCode, availableAt: { gt: new Date() } },
+      }),
+    ]);
+    return balance - (open._sum.amount ?? 0) - (clearing._sum.amount ?? 0);
   }
 
   private isOpen(withdrawal: Withdrawal): boolean {

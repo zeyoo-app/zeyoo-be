@@ -9,6 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Campaign, CampaignPerk, Prisma } from '@prisma/client';
+import { CurrencyPolicy } from '@platform/currency';
 import { PrismaService } from '@platform/database/prisma.service';
 import { distanceKm, type LatLng } from '@platform/geo';
 import { EntitlementsService } from '@modules/entitlements/entitlements.public';
@@ -125,6 +126,7 @@ export class CampaignService {
     private readonly organizations: OrganizationService,
     private readonly categories: CategoryService,
     private readonly entitlements: EntitlementsService,
+    private readonly currencies: CurrencyPolicy,
   ) {}
 
   async create(
@@ -141,7 +143,11 @@ export class CampaignService {
       data: {
         ...fields,
         startDate,
-        currencyCode: dto.currencyCode ?? PERK_CURRENCY,
+        // Cash campaigns are priced in a currency Zeyoo works in (USD at launch).
+        currencyCode:
+          dto.kind === 'PERK'
+            ? (dto.currencyCode ?? PERK_CURRENCY)
+            : this.currencies.resolve(dto.currencyCode),
         platform: platforms[0],
         platforms,
         organizationId,
@@ -200,6 +206,9 @@ export class CampaignService {
   ): Promise<CampaignWithPerk> {
     const campaign = await this.loadManageable(campaignId, requesterId);
     this.assertTermsMatchKind(campaign, dto);
+    if (dto.currencyCode !== undefined && campaign.kind === 'CASH') {
+      this.currencies.resolve(dto.currencyCode);
+    }
     this.assertEditable(campaign, dto);
     await this.ensureCategoryExists(dto.categoryId);
     const endDate = dto.endDate ?? campaign.endDate;
@@ -414,6 +423,28 @@ export class CampaignService {
   }
 
   /** Gives a spot back to a Perk campaign, inside the caller's transaction. */
+  /**
+   * Raises or lowers a Cash campaign's budget inside the caller's transaction (payments'
+   * budget reallocation). Refuses, rather than going below zero.
+   */
+  async adjustBudget(
+    tx: Prisma.TransactionClient,
+    campaignId: string,
+    deltaMinor: number,
+  ): Promise<void> {
+    const changed = await tx.campaign.updateMany({
+      where: {
+        id: campaignId,
+        kind: 'CASH',
+        ...(deltaMinor < 0 ? { budgetAmount: { gte: -deltaMinor } } : {}),
+      },
+      data: { budgetAmount: { increment: deltaMinor } },
+    });
+    if (changed.count === 0) {
+      throw new ConflictException('The campaign budget cannot go below zero.');
+    }
+  }
+
   async releaseSpot(tx: Prisma.TransactionClient, campaignId: string): Promise<void> {
     await tx.campaignPerk.updateMany({
       where: { campaignId, reservedCount: { gt: 0 } },

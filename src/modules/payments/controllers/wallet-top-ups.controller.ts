@@ -19,6 +19,12 @@ export class WalletTopUpsController {
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
     @Body() dto: WalletTopUpDto,
   ): Promise<TopUpCreated> {
-    return this.topUps.create(organizationId, principal.userId, dto.amountMinor, dto.client);
+    return this.topUps.create(
+      organizationId,
+      principal.userId,
+      dto.amountMinor,
+      dto.client,
+      dto.currencyCode,
+    );
   }
 }

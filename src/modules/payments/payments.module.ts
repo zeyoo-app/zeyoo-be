@@ -12,6 +12,8 @@ import { NotificationsModule } from '@modules/notifications/notifications.public
 import { PerksModule } from '@modules/perks/perks.public';
 import { SocialModule } from '@modules/social/social.public';
 import { SubmissionsModule } from '@modules/submissions/submissions.public';
+import { BudgetTransferService } from './application/budget-transfer.service';
+import { BudgetTransfersController } from './controllers/budget-transfers.controller';
 import { EarningsSettlementService } from './application/earnings-settlement.service';
 import { CampaignCloseHandler } from './application/campaign-close.handler';
 import { RefundService } from './application/refund.service';
@@ -48,6 +50,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     PerksModule,
   ],
   controllers: [
+    BudgetTransfersController,
     CommunitySubmissionsController,
     ApprovalPayoutController,
     FundingController,
@@ -60,6 +63,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     StripeWebhookController,
   ],
   providers: [
+    BudgetTransferService,
     CommunitySubmissionsService,
     ApprovalPayoutService,
     LedgerService,

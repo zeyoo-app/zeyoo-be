@@ -1,3 +1,4 @@
+import { CurrencyPolicy } from '@platform/currency';
 import { BadRequestException } from '@nestjs/common';
 import { TopUpService } from './top-up.service';
 
@@ -9,7 +10,10 @@ function build({ bypass = false }: { bypass?: boolean } = {}): {
 } {
   const createCheckout = jest
     .fn()
-    .mockResolvedValue({ reference: 'cs_test_top', url: 'https://checkout.stripe.com/c/pay/cs_test_top' });
+    .mockResolvedValue({
+      reference: 'cs_test_top',
+      url: 'https://checkout.stripe.com/c/pay/cs_test_top',
+    });
   const recordTopUp = jest.fn().mockResolvedValue(undefined);
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
   const prisma = {
@@ -18,12 +22,21 @@ function build({ bypass = false }: { bypass?: boolean } = {}): {
       updateMany,
       findUniqueOrThrow: jest
         .fn()
-        .mockResolvedValue({ id: 'top-1', organizationId: 'org-1', amount: 10_000, currencyCode: 'USD' }),
+        .mockResolvedValue({
+          id: 'top-1',
+          organizationId: 'org-1',
+          amount: 10_000,
+          currencyCode: 'USD',
+        }),
     },
   };
   const config = {
     get: jest.fn((key: string) =>
-      key === 'APP_WEB_URL' ? 'https://zeyoo.app' : key === 'PAYMENTS_BYPASS_STRIPE' ? bypass : undefined,
+      key === 'APP_WEB_URL'
+        ? 'https://zeyoo.app'
+        : key === 'PAYMENTS_BYPASS_STRIPE'
+          ? bypass
+          : undefined,
     ),
   };
   const service = new TopUpService(
@@ -32,6 +45,7 @@ function build({ bypass = false }: { bypass?: boolean } = {}): {
     { recordTopUp } as never,
     config as never,
     { createFundingCheckout: createCheckout } as never,
+    new CurrencyPolicy(['USD']) as never,
   );
   return { service, createCheckout, recordTopUp, updateMany };
 }
