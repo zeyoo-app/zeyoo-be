@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CampaignStatus, Prisma, UserStatus, UserType, WithdrawalStatus } from '@prisma/client';
+import { CampaignStatus, Prisma, UserStatus, UserType, WithdrawalSpeed, WithdrawalStatus } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { StaffService } from '@modules/iam/iam.public';
 
@@ -105,6 +105,10 @@ export interface AdminWithdrawalRow {
   currencyCode: string;
   status: WithdrawalStatus;
   holdReason: string | null;
+  speed: WithdrawalSpeed;
+  /** Instant withdrawal fee kept by the platform, in the withdrawal's currency. */
+  feeAmountMinor: number;
+  payoutProvider: string | null;
   destinationAccountId: string | null;
   transferId: string | null;
   decidedByEmail: string | null;
@@ -461,8 +465,11 @@ export class AdminReadService {
       currencyCode: row.currencyCode,
       status: row.status,
       holdReason: row.holdReason,
+      speed: row.speed,
+      feeAmountMinor: row.feeAmount,
+      payoutProvider: row.payoutProvider,
       destinationAccountId: row.destinationAccountId,
-      transferId: row.stripePayoutId,
+      transferId: row.providerPayoutId ?? row.stripePayoutId,
       decidedByEmail: row.decidedByUserId
         ? (deciders.get(row.decidedByUserId) ?? emails.get(row.decidedByUserId) ?? null)
         : null,
