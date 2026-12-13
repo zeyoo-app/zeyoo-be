@@ -95,6 +95,26 @@ export const envSchema = z.object({
   // the client must send the store's coordinates (e.g. a pin dropped on a map).
   GOOGLE_MAPS_API_KEY: z.string().optional(),
 
+  // Withdrawal tiers (KYC). Placeholder amounts for the Client to set, all in whole SAR.
+  // Withdrawals in other currencies are converted with KYC_RATES_TO_SAR before checking.
+  KYC_TIER1_MONTHLY_LIMIT_SAR: z.coerce.number().int().nonnegative().default(10_000),
+  KYC_TIER2_MONTHLY_LIMIT_SAR: z.coerce.number().int().nonnegative().default(50_000),
+  KYC_INSTANT_DAILY_LIMIT_SAR: z.coerce.number().int().nonnegative().default(5_000),
+  // Instant withdrawal fee in basis points (150 = 1.5%) with a floor in whole SAR.
+  KYC_INSTANT_FEE_BPS: z.coerce.number().int().min(0).max(10_000).default(150),
+  KYC_INSTANT_FEE_MIN_SAR: z.coerce.number().nonnegative().default(5),
+  // Tier 2 requirements besides the ID check.
+  KYC_TIER2_MIN_ACCOUNT_DAYS: z.coerce.number().int().nonnegative().default(30),
+  KYC_TIER2_MIN_APPROVED_SUBMISSIONS: z.coerce.number().int().nonnegative().default(3),
+  // SAR per one unit of each currency, comma-separated CODE:RATE (SAR is pegged to USD).
+  KYC_RATES_TO_SAR: z.string().default('USD:3.75,SAR:1'),
+  // Local SAR payout provider (Moyasar or Tap, not chosen yet) for instant SAR
+  // withdrawals. Off by default: until it is on, every payout goes through Stripe.
+  LOCAL_SAR_PAYOUTS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+
   // Minutes between automatic view refreshes; 0 disables the scheduler.
   VIEW_SYNC_INTERVAL_MINUTES: z.coerce.number().int().nonnegative().default(360),
 

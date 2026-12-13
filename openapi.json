@@ -1,6 +1,20 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/currencies": {
+      "get": {
+        "operationId": "CurrenciesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "currencies"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_check",
@@ -1490,6 +1504,135 @@
         ]
       }
     },
+    "/admin/settings/platform": {
+      "get": {
+        "operationId": "AdminSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settings/fee-overrides": {
+      "get": {
+        "operationId": "AdminSettingsController_listOverrides",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settings/fee-overrides/{organizationId}": {
+      "put": {
+        "operationId": "AdminSettingsController_setOverride",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeeOverrideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminSettingsController_clearOverride",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/campaigns/{campaignId}/applications": {
       "post": {
         "operationId": "CampaignApplicationsController_apply",
@@ -2074,6 +2217,98 @@
         ]
       }
     },
+    "/campaigns/{campaignId}/budget-transfers": {
+      "post": {
+        "operationId": "BudgetTransfersController_create",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      },
+      "get": {
+        "operationId": "BudgetTransfersController_list",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/budget-transfers/movable": {
+      "get": {
+        "operationId": "BudgetTransfersController_movable",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      }
+    },
     "/campaigns/{campaignId}/community-submissions": {
       "get": {
         "operationId": "CommunitySubmissionsController_list",
@@ -2567,6 +2802,174 @@
         ]
       }
     },
+    "/me/withdrawals/quote": {
+      "get": {
+        "operationId": "WithdrawalsController_quote",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "withdrawals"
+        ]
+      }
+    },
+    "/me/kyc": {
+      "get": {
+        "operationId": "KycController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/creators/{userId}/kyc": {
+      "get": {
+        "operationId": "KycController_adminStatus",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/creators/{userId}/kyc/document-check": {
+      "put": {
+        "operationId": "KycController_recordDocumentCheck",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycDocumentCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      },
+      "delete": {
+        "operationId": "KycController_clearDocumentCheck",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/creators/{userId}/kyc/limits": {
+      "put": {
+        "operationId": "KycController_setLimitOverride",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycLimitOverrideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
     "/me/wallet": {
       "get": {
         "operationId": "WalletController_getWallet",
@@ -2819,6 +3222,34 @@
         ],
         "tags": [
           "admin-payouts"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/risk-alerts": {
+      "get": {
+        "operationId": "CampaignFraudController_riskAlerts",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "fraud"
         ]
       }
     },
@@ -4889,6 +5320,41 @@
         ]
       }
     },
+    "/ai/content-ideas/{campaignId}": {
+      "get": {
+        "operationId": "AiController_savedContentIdeas",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContentIdeasResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/ai/content-ideas": {
       "post": {
         "operationId": "AiController_contentIdeas",
@@ -5176,6 +5642,14 @@
         "type": "object",
         "properties": {}
       },
+      "UpdatePlatformSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetFeeOverrideDto": {
+        "type": "object",
+        "properties": {}
+      },
       "ApplyToCampaignDto": {
         "type": "object",
         "properties": {}
@@ -5291,6 +5765,10 @@
           "size"
         ]
       },
+      "BudgetTransferDto": {
+        "type": "object",
+        "properties": {}
+      },
       "ApproveSubmissionDto": {
         "type": "object",
         "properties": {}
@@ -5308,6 +5786,14 @@
         "properties": {}
       },
       "RequestWithdrawalDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "KycDocumentCheckDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "KycLimitOverrideDto": {
         "type": "object",
         "properties": {}
       },
@@ -5388,6 +5874,10 @@
         "properties": {}
       },
       "CampaignBriefResultDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SavedContentIdeasResultDto": {
         "type": "object",
         "properties": {}
       },

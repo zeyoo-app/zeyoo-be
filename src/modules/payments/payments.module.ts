@@ -32,6 +32,12 @@ import { WalletTopUpsController } from './controllers/wallet-top-ups.controller'
 import { StripeWebhookController } from './controllers/stripe-webhook.controller';
 import { WalletController } from './controllers/wallet.controller';
 import { WithdrawalsController } from './controllers/withdrawals.controller';
+import { KycController } from './controllers/kyc.controller';
+import { KycService } from './application/kyc.service';
+import { PayoutRouter } from './application/payout-router';
+import { PAYOUT_PROVIDERS } from './domain/ports/payout-provider.port';
+import { LocalSarPayoutProvider } from './infrastructure/payouts/local-sar-payout.provider';
+import { StripePayoutProvider } from './infrastructure/payouts/stripe-payout.provider';
 import { LEDGER_REPOSITORY } from './domain/ports/ledger.repository';
 import { PAYMENT_GATEWAY } from './domain/ports/payment-gateway.port';
 import { PrismaLedgerRepository } from './infrastructure/prisma-ledger.repository';
@@ -57,6 +63,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     EarningsController,
     ViewTrackingController,
     WithdrawalsController,
+    KycController,
     WalletController,
     WalletTopUpsController,
     AdminPayoutsController,
@@ -78,6 +85,16 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     WalletService,
     { provide: LEDGER_REPOSITORY, useClass: PrismaLedgerRepository },
     { provide: PAYMENT_GATEWAY, useClass: StripePaymentGateway },
+    KycService,
+    PayoutRouter,
+    LocalSarPayoutProvider,
+    StripePayoutProvider,
+    // Local providers first; Stripe last takes everything they don't.
+    {
+      provide: PAYOUT_PROVIDERS,
+      useFactory: (local: LocalSarPayoutProvider, stripe: StripePayoutProvider) => [local, stripe],
+      inject: [LocalSarPayoutProvider, StripePayoutProvider],
+    },
   ],
   exports: [
     LedgerService,
@@ -86,6 +103,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     WithdrawalService,
     EarningsSettlementService,
     RefundService,
+    KycService,
   ],
 })
 export class PaymentsModule {}

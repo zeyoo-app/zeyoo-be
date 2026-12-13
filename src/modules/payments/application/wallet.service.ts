@@ -296,6 +296,11 @@ export class WalletService {
     return { url: onboarding.url };
   }
 
+  /** The currency a creator's wallet is kept in (their latest ledger account, or the default). */
+  creatorCurrency(creatorUserId: string): Promise<string> {
+    return this.ownerCurrency('CREATOR', creatorUserId);
+  }
+
   private async ownerCurrency(
     ownerType: 'CREATOR' | 'ORGANIZATION',
     ownerId: string,
