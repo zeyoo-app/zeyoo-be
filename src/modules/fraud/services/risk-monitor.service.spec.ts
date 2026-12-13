@@ -83,7 +83,7 @@ describe('RiskMonitorService', () => {
     expect(fraud.openAutomaticCase).toHaveBeenCalledWith(
       'c1',
       'creator-1',
-      expect.stringContaining('INTERACTIONS_EXCEED_VIEWS'),
+      'Opened automatically: view-risk score 100/100 (more interactions than views).',
     );
     expect(prisma.creatorRiskState.upsert.mock.calls[0][0].create).toMatchObject({
       level: 'HIGH',

@@ -104,7 +104,7 @@ export class RiskMonitorService implements OnModuleInit {
         await this.fraud.openAutomaticCase(
           campaignId,
           creatorUserId,
-          `Opened automatically: view-risk score ${risk.score} (${risk.signals.join(', ')}).`,
+          `Opened automatically: view-risk score ${risk.score}/100 (${describe(risk.signals)}).`,
         );
       }
     }
@@ -196,7 +196,7 @@ export class RiskMonitorService implements OnModuleInit {
       this.profiles.summariesByUserIds([creatorUserId]),
     ]);
     const creator = names.get(creatorUserId)?.displayName ?? 'A creator';
-    const reasons = risk.signals.map((signal) => SIGNAL_TEXT[signal]).join('; ');
+    const reasons = describe(risk.signals);
     const body =
       risk.level === 'HIGH'
         ? `${creator}'s posts on "${campaign.title}" scored ${risk.score}/100 for view risk (${reasons}). Their earnings are paused while staff review it.`
@@ -212,6 +212,10 @@ export class RiskMonitorService implements OnModuleInit {
       });
     }
   }
+}
+
+function describe(signals: ViewRiskSignal[]): string {
+  return signals.map((signal) => SIGNAL_TEXT[signal]).join('; ');
 }
 
 /** A reading with no post behind it (entered before tracking) keeps the old rule. */
