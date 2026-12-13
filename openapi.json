@@ -1,6 +1,20 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/currencies": {
+      "get": {
+        "operationId": "CurrenciesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "currencies"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_check",
@@ -719,6 +733,316 @@
         ],
         "tags": [
           "admin-auth"
+        ]
+      }
+    },
+    "/auth/sso/discover": {
+      "post": {
+        "operationId": "SsoAuthController_discover",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoDiscoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sso/start": {
+      "post": {
+        "operationId": "SsoAuthController_start",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoStartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sso/exchange": {
+      "post": {
+        "operationId": "SsoAuthController_exchange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoExchangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso": {
+      "get": {
+        "operationId": "OrganizationSsoController_get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      },
+      "patch": {
+        "operationId": "OrganizationSsoController_updatePolicy",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSsoPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/domains": {
+      "post": {
+        "operationId": "OrganizationSsoController_addDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSsoDomainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/domains/{domainId}/verify": {
+      "post": {
+        "operationId": "OrganizationSsoController_verifyDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domainId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/domains/{domainId}": {
+      "delete": {
+        "operationId": "OrganizationSsoController_removeDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domainId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/connection": {
+      "put": {
+        "operationId": "OrganizationSsoController_saveConnection",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSsoConnectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      },
+      "delete": {
+        "operationId": "OrganizationSsoController_removeConnection",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
         ]
       }
     },
@@ -1490,6 +1814,135 @@
         ]
       }
     },
+    "/admin/settings/platform": {
+      "get": {
+        "operationId": "AdminSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settings/fee-overrides": {
+      "get": {
+        "operationId": "AdminSettingsController_listOverrides",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settings/fee-overrides/{organizationId}": {
+      "put": {
+        "operationId": "AdminSettingsController_setOverride",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeeOverrideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminSettingsController_clearOverride",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/campaigns/{campaignId}/applications": {
       "post": {
         "operationId": "CampaignApplicationsController_apply",
@@ -2071,6 +2524,98 @@
         ],
         "tags": [
           "media"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/budget-transfers": {
+      "post": {
+        "operationId": "BudgetTransfersController_create",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      },
+      "get": {
+        "operationId": "BudgetTransfersController_list",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/budget-transfers/movable": {
+      "get": {
+        "operationId": "BudgetTransfersController_movable",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
         ]
       }
     },
@@ -2819,6 +3364,34 @@
         ],
         "tags": [
           "admin-payouts"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/risk-alerts": {
+      "get": {
+        "operationId": "CampaignFraudController_riskAlerts",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "fraud"
         ]
       }
     },
@@ -4263,6 +4836,44 @@
         ]
       }
     },
+    "/admin/organizations/{organizationId}/sso": {
+      "put": {
+        "operationId": "AdminController_setOrganizationSso",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrganizationSsoDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/campaigns": {
       "get": {
         "operationId": "AdminController_listCampaigns",
@@ -4889,6 +5500,41 @@
         ]
       }
     },
+    "/ai/content-ideas/{campaignId}": {
+      "get": {
+        "operationId": "AiController_savedContentIdeas",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContentIdeasResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/ai/content-ideas": {
       "post": {
         "operationId": "AiController_contentIdeas",
@@ -5144,6 +5790,30 @@
         "type": "object",
         "properties": {}
       },
+      "SsoDiscoverDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SsoStartDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SsoExchangeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateSsoPolicyDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "AddSsoDomainDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SaveSsoConnectionDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateCampaignDto": {
         "type": "object",
         "properties": {}
@@ -5173,6 +5843,14 @@
         "properties": {}
       },
       "RegisterDeviceDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdatePlatformSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetFeeOverrideDto": {
         "type": "object",
         "properties": {}
       },
@@ -5291,6 +5969,10 @@
           "size"
         ]
       },
+      "BudgetTransferDto": {
+        "type": "object",
+        "properties": {}
+      },
       "ApproveSubmissionDto": {
         "type": "object",
         "properties": {}
@@ -5367,6 +6049,10 @@
         "type": "object",
         "properties": {}
       },
+      "SetOrganizationSsoDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateCategoryDto": {
         "type": "object",
         "properties": {}
@@ -5388,6 +6074,10 @@
         "properties": {}
       },
       "CampaignBriefResultDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SavedContentIdeasResultDto": {
         "type": "object",
         "properties": {}
       },
