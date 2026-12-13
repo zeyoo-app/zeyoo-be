@@ -28,7 +28,9 @@ pnpm seed                     # optional: create the initial admin user
 pnpm dev                      # API on http://localhost:3000/v1
 ```
 
-OpenAPI docs are served at `http://localhost:3000/docs`.
+OpenAPI docs are served at `http://localhost:3000/docs`. The brand-facing Open API
+(`/public/v1`, API-key auth) has its own reference at `http://localhost:3000/public/v1/docs`
+(JSON at `/public/v1/openapi.json`).
 
 ## Scripts
 
@@ -41,7 +43,7 @@ OpenAPI docs are served at `http://localhost:3000/docs`.
 | `pnpm lint` | ESLint (includes module-boundary rule) |
 | `pnpm test` | Unit + DI-graph tests |
 | `pnpm test:e2e` | End-to-end tests against a running Postgres |
-| `pnpm openapi:export` | Write `openapi.json` for client-SDK generation |
+| `pnpm openapi:export` | Write `openapi.json` (client-SDK generation) and `openapi.public.json` (Open API reference) |
 
 ## Module layout
 
@@ -49,14 +51,16 @@ Bounded contexts live under `src/modules/*`; each exposes a `*.public.ts` barrel
 that is the only surface other modules may import (enforced by ESLint). Shared
 kernel code (config, database, auth, rbac, http) lives under `src/platform/*`.
 
-Modules: **iam** (auth, orgs, teams, roles, API keys), **campaigns**
+Modules: **iam** (auth, orgs, teams, roles), **campaigns**
 (lifecycle, discovery, invitations, categories), **creators** (profiles,
 verification, social accounts, directory), **applications** (apply, review),
 **submissions** (content + review workflow), **payments** (hexagonal:
 double-entry ledger, funding, withdrawals), **billing** (Stripe subscriptions),
 **notifications**, **social** (metric ingestion), **media** (assets + clips),
 **fraud** (rules-based risk), **analytics** (campaign reports), **disputes**,
-**admin**, and **ai** (Claude-backed assistants).
+**admin**, **ai** (Claude-backed assistants), and **public-api** (the Open API at
+`/public/v1`: API keys and scopes, per-key rate limits, idempotent POSTs, request log,
+signed webhooks with retries).
 
 ## Testing
 

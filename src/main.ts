@@ -12,9 +12,8 @@ import {
 } from './modules/media/storage/local-disk-image-storage';
 import { Env } from './platform/config/env.schema';
 import { AllExceptionsFilter } from './platform/http/all-exceptions.filter';
+import { API_PREFIX, applyGlobalPrefix } from './platform/http/global-prefix';
 import { patchSwaggerForZod, setupSwagger } from './platform/openapi/setup-swagger';
-
-const API_PREFIX = 'v1';
 
 async function bootstrap(): Promise<void> {
   patchSwaggerForZod();
@@ -23,7 +22,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
   });
-  app.setGlobalPrefix(API_PREFIX);
+  applyGlobalPrefix(app);
   app.useGlobalPipes(new ZodValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
@@ -50,7 +49,10 @@ async function bootstrap(): Promise<void> {
   const port = config.get('PORT', { infer: true });
   await app.listen(port);
 
-  Logger.log(`Zeyoo API listening on port ${port} (prefix /${API_PREFIX})`, 'Bootstrap');
+  Logger.log(
+    `Zeyoo API listening on port ${port} (prefix /${API_PREFIX}, Open API /public/v1)`,
+    'Bootstrap',
+  );
 }
 
 void bootstrap();

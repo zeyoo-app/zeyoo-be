@@ -23,6 +23,7 @@ import { MediaModule } from '@modules/media/media.public';
 import { NotificationsModule } from '@modules/notifications/notifications.public';
 import { PaymentsModule } from '@modules/payments/payments.public';
 import { PerksModule } from '@modules/perks/perks.public';
+import { PublicApiModule } from '@modules/public-api/public-api.public';
 import { SocialModule } from '@modules/social/social.public';
 import { SubmissionsModule } from '@modules/submissions/submissions.public';
 
@@ -54,6 +55,7 @@ import { SubmissionsModule } from '@modules/submissions/submissions.public';
     DisputesModule,
     AdminModule,
     AiModule,
+    PublicApiModule,
   ],
 })
 export class AppModule {}

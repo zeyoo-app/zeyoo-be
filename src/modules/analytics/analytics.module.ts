@@ -22,5 +22,6 @@ import { AnalyticsService } from './services/analytics.service';
   ],
   controllers: [CampaignReportController, OrganizationPerformanceController],
   providers: [AnalyticsService],
+  exports: [AnalyticsService],
 })
 export class AnalyticsModule {}

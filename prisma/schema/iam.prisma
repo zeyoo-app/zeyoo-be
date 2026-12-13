@@ -173,17 +173,24 @@ model Membership {
 }
 
 model ApiKey {
-  id             String    @id @default(uuid()) @db.Uuid
-  organizationId String    @db.Uuid
-  name           String
-  prefix         String    @unique
-  keyHash        String    @unique
-  scopes         String[]
-  lastUsedAt     DateTime?
-  revokedAt      DateTime?
-  createdAt      DateTime  @default(now())
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  name            String
+  prefix          String    @unique
+  keyHash         String    @unique
+  scopes          String[]
+  // The owner who created the key. Open API calls act as this member (or, once they
+  // leave the organization, as one of its owners): keys belong to the organization.
+  createdByUserId String?   @db.Uuid
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Open API (src/modules/public-api) records, kept in public-api.prisma.
+  requestLogs     ApiRequestLog[]
+  idempotencyKeys ApiIdempotencyKey[]
+  rateWindows     ApiRateWindow[]
 
   @@index([organizationId])
   @@map("iam_api_keys")
