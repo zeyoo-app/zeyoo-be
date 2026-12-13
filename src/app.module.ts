@@ -20,6 +20,7 @@ import { DisputesModule } from '@modules/disputes/disputes.public';
 import { FraudModule } from '@modules/fraud/fraud.public';
 import { IamModule } from '@modules/iam/iam.public';
 import { MediaModule } from '@modules/media/media.public';
+import { NearbyModule } from '@modules/nearby/nearby.public';
 import { NotificationsModule } from '@modules/notifications/notifications.public';
 import { PaymentsModule } from '@modules/payments/payments.public';
 import { PerksModule } from '@modules/perks/perks.public';
@@ -44,6 +45,7 @@ import { SubmissionsModule } from '@modules/submissions/submissions.public';
     SubmissionsModule,
     PaymentsModule,
     PerksModule,
+    NearbyModule,
     AccountModule,
     BillingModule,
     NotificationsModule,

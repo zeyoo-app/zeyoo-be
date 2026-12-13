@@ -66,6 +66,11 @@ external gateways (Stripe, Anthropic). Point it at a database with
 `E2E_DATABASE_URL` (defaults to `postgresql://zeyoo@127.0.0.1:5544/zeyoo`), then:
 
 ```bash
-pnpm prisma db push   # sync schema to the test database
+pnpm prisma migrate deploy   # migrations, not db push: they enable PostGIS and add its trigger
 pnpm test:e2e
 ```
+
+The database needs the **PostGIS** extension available (Nearby campaigns use a
+`geography` column, a GiST index and `ST_DWithin`); the migration runs
+`CREATE EXTENSION postgis`. Render Postgres and the `postgis/postgis` Docker image ship
+it; Homebrew's `postgis` bottle is built for `postgresql@18`.

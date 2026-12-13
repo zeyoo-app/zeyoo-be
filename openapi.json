@@ -1,6 +1,20 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/currencies": {
+      "get": {
+        "operationId": "CurrenciesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "currencies"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_check",
@@ -1490,6 +1504,135 @@
         ]
       }
     },
+    "/admin/settings/platform": {
+      "get": {
+        "operationId": "AdminSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settings/fee-overrides": {
+      "get": {
+        "operationId": "AdminSettingsController_listOverrides",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/settings/fee-overrides/{organizationId}": {
+      "put": {
+        "operationId": "AdminSettingsController_setOverride",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeeOverrideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminSettingsController_clearOverride",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/campaigns/{campaignId}/applications": {
       "post": {
         "operationId": "CampaignApplicationsController_apply",
@@ -1654,6 +1797,236 @@
         ],
         "tags": [
           "applications"
+        ]
+      }
+    },
+    "/nearby/cities": {
+      "get": {
+        "operationId": "MyLocationController_cities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/nearby/campaigns": {
+      "get": {
+        "operationId": "MyLocationController_campaigns",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/me/location": {
+      "get": {
+        "operationId": "MyLocationController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "put": {
+        "operationId": "MyLocationController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLocationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "patch": {
+        "operationId": "MyLocationController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLocationSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "delete": {
+        "operationId": "MyLocationController_forget",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/places": {
+      "get": {
+        "operationId": "CampaignPlacesController_list",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "put": {
+        "operationId": "CampaignPlacesController_replace",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplacePlacesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/local-check": {
+      "post": {
+        "operationId": "CampaignPlacesController_check",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
         ]
       }
     },
@@ -2071,6 +2444,98 @@
         ],
         "tags": [
           "media"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/budget-transfers": {
+      "post": {
+        "operationId": "BudgetTransfersController_create",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      },
+      "get": {
+        "operationId": "BudgetTransfersController_list",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/budget-transfers/movable": {
+      "get": {
+        "operationId": "BudgetTransfersController_movable",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "funding"
         ]
       }
     },
@@ -2819,6 +3284,34 @@
         ],
         "tags": [
           "admin-payouts"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/risk-alerts": {
+      "get": {
+        "operationId": "CampaignFraudController_riskAlerts",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "fraud"
         ]
       }
     },
@@ -4889,6 +5382,41 @@
         ]
       }
     },
+    "/ai/content-ideas/{campaignId}": {
+      "get": {
+        "operationId": "AiController_savedContentIdeas",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContentIdeasResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/ai/content-ideas": {
       "post": {
         "operationId": "AiController_contentIdeas",
@@ -5176,7 +5704,31 @@
         "type": "object",
         "properties": {}
       },
+      "UpdatePlatformSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetFeeOverrideDto": {
+        "type": "object",
+        "properties": {}
+      },
       "ApplyToCampaignDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetLocationDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateLocationSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReplacePlacesDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "JoinCheckDto": {
         "type": "object",
         "properties": {}
       },
@@ -5291,6 +5843,10 @@
           "size"
         ]
       },
+      "BudgetTransferDto": {
+        "type": "object",
+        "properties": {}
+      },
       "ApproveSubmissionDto": {
         "type": "object",
         "properties": {}
@@ -5388,6 +5944,10 @@
         "properties": {}
       },
       "CampaignBriefResultDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SavedContentIdeasResultDto": {
         "type": "object",
         "properties": {}
       },

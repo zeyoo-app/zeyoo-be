@@ -1,0 +1,69 @@
+// Nearby module.
+// Owns where campaigns happen (their places) and the coarse location creators share to
+// find campaigns near them. A creator's exact position never reaches the server: the
+// apps send a 5-character geohash (a cell about 5 km across) or a chosen home city.
+
+enum CreatorLocationSource {
+  // A geohash the mobile app derived from the device's location.
+  DEVICE
+  // A home city the creator picked; the city's centre stands in for the location.
+  CITY
+}
+
+// A branch or venue a campaign is pinned to, with the radius it serves. Up to 20 per
+// campaign. `point` is a PostGIS geography generated from lat/lng by the database (see
+// the migration), with a GiST index so ST_DWithin can use it.
+model CampaignPlace {
+  id           String                                 @id @default(uuid()) @db.Uuid
+  campaignId   String                                 @db.Uuid
+  label        String
+  address      String
+  lat          Float
+  lng          Float
+  point        Unsupported("geography(Point, 4326)")?
+  // One of 1, 5, 10, 25 or 50 km.
+  radiusMeters Int
+  // Google Places id of the address, when it was picked from autocomplete.
+  googlePlaceId String?
+  createdAt    DateTime                               @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@index([point], type: Gist)
+  @@map("campaign_places")
+}
+
+// One row per creator who shared a location. Deleted by "Forget my location" and with
+// the account (PDPL).
+model CreatorLocation {
+  // The CREATOR user (cross-module reference).
+  userId        String                @id @db.Uuid
+  geohash5      String
+  // Id from the city list when source is CITY (see nearby/domain/cities.ts).
+  cityId        String?
+  source        CreatorLocationSource
+  // The creator's Nearby range in km (5, 10, 25 or 50); also the reach of their alerts.
+  rangeKm       Int                   @default(25)
+  // Opted in to the "new campaign near you" push (at most one a day).
+  alertsEnabled Boolean               @default(false)
+  lastAlertAt   DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@map("creator_locations")
+}
+
+// A Local-only join check. The location checked is never stored: only whether it
+// passed, so the daily limit on failed checks can be enforced and a passed check can
+// let the creator join for a short while.
+model NearbyJoinCheck {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  campaignId String   @db.Uuid
+  passed     Boolean
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("nearby_join_checks")
+}
