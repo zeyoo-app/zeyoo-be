@@ -15,7 +15,14 @@ function build(existing: { linked?: object | null; byEmail?: object | null }) {
       .mockResolvedValue({ providerUserId: 'g-1', email: 'new@example.com', emailVerified: true }),
   };
   return {
-    service: new OAuthService(users as never, tokens as never, verifier as never),
+    service: new OAuthService(
+      users as never,
+      tokens as never,
+      verifier as never,
+      {
+        assertMaySignInWithoutSso: jest.fn().mockResolvedValue(undefined),
+      } as never,
+    ),
     users,
   };
 }

@@ -11,6 +11,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -18,9 +19,9 @@ import { Campaign, CampaignStatus, Category, User, UserStatus, UserType } from '
 import { CurrentUser, Principal } from '@platform/auth';
 import { Permission, RequirePermission } from '@platform/rbac';
 import { CampaignService, CategoryService } from '@modules/campaigns/campaigns.public';
-import { UserService } from '@modules/iam/iam.public';
+import { OrganizationSsoView, SsoSettingsService, UserService } from '@modules/iam/iam.public';
 import { RefundService } from '@modules/payments/payments.public';
-import { CreateCategoryDto } from '../dto/admin.dto';
+import { CreateCategoryDto, SetOrganizationSsoDto } from '../dto/admin.dto';
 import {
   AdminAuditRow,
   AdminBilling,
@@ -72,6 +73,7 @@ export class AdminController {
     private readonly campaigns: CampaignService,
     private readonly categories: CategoryService,
     private readonly refunds: RefundService,
+    private readonly sso: SsoSettingsService,
   ) {}
 
   @Get('overview')
@@ -131,6 +133,16 @@ export class AdminController {
     @Query('pageSize') pageSize?: string,
   ): Promise<Page<AdminOrganizationRow>> {
     return this.read.organizations(pageOf(page, pageSize));
+  }
+
+  // Enterprise SSO is a paid feature: staff switch it on per organization (off by default).
+  @RequirePermission(Permission.AdminAccess, Permission.AdminSettings)
+  @Put('organizations/:organizationId/sso')
+  setOrganizationSso(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() dto: SetOrganizationSsoDto,
+  ): Promise<OrganizationSsoView> {
+    return this.sso.setEnabledByStaff(organizationId, dto.enabled);
   }
 
   @RequirePermission(Permission.AdminAccess, Permission.AdminCampaigns)

@@ -19,6 +19,14 @@ import { ProfileService } from './services/profile.service';
 import { StaffService } from './services/staff.service';
 import { TokenService } from './services/token.service';
 import { UserService } from './services/user.service';
+import { DnsTxtResolver, NodeDnsTxtResolver } from './sso/dns-txt-resolver';
+import { OrganizationSsoController } from './sso/organization-sso.controller';
+import { SsoAuthController } from './sso/sso-auth.controller';
+import { PolisSsoBroker, SsoBroker } from './sso/sso-broker';
+import { SsoDirectory } from './sso/sso-directory.service';
+import { SsoLoginService } from './sso/sso-login.service';
+import { SsoPolicy } from './sso/sso-policy.service';
+import { SsoSettingsService } from './sso/sso-settings.service';
 
 @Module({
   imports: [
@@ -37,6 +45,8 @@ import { UserService } from './services/user.service';
     MembersController,
     ApiKeysController,
     StaffAuthController,
+    SsoAuthController,
+    OrganizationSsoController,
   ],
   providers: [
     AuthService,
@@ -50,7 +60,13 @@ import { UserService } from './services/user.service';
     MembershipService,
     ApiKeyService,
     StaffService,
+    { provide: SsoBroker, useClass: PolisSsoBroker },
+    { provide: DnsTxtResolver, useClass: NodeDnsTxtResolver },
+    SsoDirectory,
+    SsoPolicy,
+    SsoSettingsService,
+    SsoLoginService,
   ],
-  exports: [UserService, OrganizationService, MembershipService, StaffService],
+  exports: [UserService, OrganizationService, MembershipService, StaffService, SsoSettingsService],
 })
 export class IamModule {}

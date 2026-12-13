@@ -52,6 +52,7 @@ describe('AuthService email sign-in', () => {
     passwords as unknown as PasswordService,
     mailer as unknown as Mailer,
     sms as unknown as SmsSender,
+    { assertMaySignInWithoutSso: jest.fn().mockResolvedValue(undefined) } as never,
   );
 
   beforeEach(() => {
