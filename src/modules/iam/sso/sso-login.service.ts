@@ -17,7 +17,7 @@ const LOGIN_TTL_MS = 10 * 60 * 1000;
 /** The hand-off code the client spends is short-lived and single-use. */
 const HANDOFF_TTL_MS = 2 * 60 * 1000;
 /** Where a person lands when we cannot tell which client started the sign-in. */
-const WEB_FALLBACK_PATH = '/sign-in';
+const WEB_FALLBACK_PATH = '/sign-in/sso';
 
 export interface SsoDiscovery {
   /** Their email's domain belongs to an organization with SSO switched on. */
@@ -322,7 +322,7 @@ export class SsoLoginService {
 
   private webFallback(error: SsoCallbackError): string {
     const base = this.config.get('APP_WEB_URL', { infer: true }).replace(/\/$/, '');
-    return withQuery(`${base}${WEB_FALLBACK_PATH}`, { sso_error: error });
+    return withQuery(`${base}${WEB_FALLBACK_PATH}`, { error });
   }
 }
 

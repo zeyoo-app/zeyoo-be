@@ -453,7 +453,7 @@ describe('Enterprise SSO (e2e)', () => {
       .get('/v1/auth/sso/callback')
       .query({ code: 'x', state: 'never-issued' })
       .expect(302);
-    expect(response.headers.location).toBe('http://localhost:3000/sign-in?sso_error=sso_expired');
+    expect(response.headers.location).toBe('http://localhost:3000/sign-in/sso?error=sso_expired');
   });
 
   describe('Enforce SSO', () => {
