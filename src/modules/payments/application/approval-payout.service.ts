@@ -3,6 +3,7 @@ import { MetricSource, SocialPlatform } from '@prisma/client';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import {
+  countViews,
   MetricService,
   MetricsUnavailableError,
   PlatformMetricsService,
@@ -19,6 +20,8 @@ export interface PreviewPost {
   url: string | null;
   /** Null when the platform couldn't be read and nothing was recorded before. */
   views: number | null;
+  /** The views that count toward pay, after paid views and repeat viewers are taken out. */
+  countedViews: number | null;
   /** 'LIVE' was read from the platform just now; otherwise where the last recorded count came from. */
   source: 'LIVE' | MetricSource | null;
   capturedAt: Date | null;
@@ -30,6 +33,8 @@ export interface PayoutPreview {
   submissionId: string;
   posts: PreviewPost[];
   totalViews: number;
+  /** What the quote pays on. */
+  totalCountedViews: number;
   quote: PayoutQuote;
 }
 
@@ -91,6 +96,7 @@ export class ApprovalPayoutService {
         platform: post.platform,
         url: post.url,
         views: last?.views ?? null,
+        countedViews: last ? (last.countedViews ?? last.views) : null,
         source: last?.source ?? null,
         capturedAt: last?.capturedAt ?? null,
       };
@@ -102,6 +108,7 @@ export class ApprovalPayoutService {
         posts.push({
           ...fallback,
           views: metrics.views,
+          countedViews: countViews(metrics).countedViews,
           source: 'LIVE',
           capturedAt: metrics.capturedAt,
           unavailableMessage: null,
@@ -119,6 +126,7 @@ export class ApprovalPayoutService {
         platform,
         url: null,
         views: reading.views,
+        countedViews: reading.countedViews ?? reading.views,
         source: reading.source,
         capturedAt: reading.capturedAt,
         unavailableMessage: null,
@@ -126,11 +134,13 @@ export class ApprovalPayoutService {
     }
 
     const totalViews = posts.reduce((total, post) => total + (post.views ?? 0), 0);
+    const totalCountedViews = posts.reduce((total, post) => total + (post.countedViews ?? 0), 0);
     return {
       submissionId,
       posts,
       totalViews,
-      quote: await this.settlement.quote(campaign, submission.creatorUserId, totalViews),
+      totalCountedViews,
+      quote: await this.settlement.quote(campaign, submission.creatorUserId, totalCountedViews),
     };
   }
 

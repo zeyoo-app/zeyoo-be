@@ -55,6 +55,98 @@ describe('YouTubeMetricsAdapter', () => {
   it('is unconfigured without an API key', () => {
     expect(new YouTubeMetricsAdapter(jest.fn(), undefined).isConfigured()).toBe(false);
   });
+
+  it('adds watch time, countries and ad views from Analytics when the creator connected', async () => {
+    const fetchFn = jest.fn().mockImplementation((url: string) => {
+      if (url.startsWith('https://www.googleapis.com/youtube/v3/videos')) {
+        return Promise.resolve(
+          jsonResponse({
+            items: [
+              {
+                statistics: { viewCount: '10000', likeCount: '400', commentCount: '20' },
+                snippet: { publishedAt: '2026-12-01T08:00:00Z' },
+              },
+            ],
+          }),
+        );
+      }
+      const query = new URL(url).searchParams;
+      if (query.get('dimensions') === 'country') {
+        return Promise.resolve(
+          jsonResponse({
+            columnHeaders: [{ name: 'country' }, { name: 'views' }],
+            rows: [
+              ['AE', 7500],
+              ['US', 2500],
+            ],
+          }),
+        );
+      }
+      if (query.get('dimensions') === 'insightTrafficSourceType') {
+        return Promise.resolve(
+          jsonResponse({
+            columnHeaders: [{ name: 'insightTrafficSourceType' }, { name: 'views' }],
+            rows: [
+              ['YT_SEARCH', 8000],
+              ['ADVERTISING', 2000],
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          columnHeaders: [{ name: 'views' }, { name: 'averageViewDuration' }],
+          rows: [[10000, 34]],
+        }),
+      );
+    });
+    const adapter = new YouTubeMetricsAdapter(fetchFn, 'api-key');
+
+    const metrics = await adapter.fetchMetrics(post('YOUTUBE', 'abc12345678'), credentials);
+
+    expect(metrics).toMatchObject({
+      views: 10_000,
+      reach: null,
+      paidViews: 2_000,
+      avgWatchSeconds: 34,
+      viewsByCountry: { AE: 0.75, US: 0.25 },
+    });
+    expect(metrics.publishedAt?.toISOString()).toBe('2026-12-01T08:00:00.000Z');
+    const analyticsCall = fetchFn.mock.calls.find(([url]) =>
+      String(url).includes('youtubeanalytics'),
+    );
+    expect(analyticsCall?.[1].headers.Authorization).toBe('Bearer creator-token');
+    expect(String(analyticsCall?.[0])).toContain('filters=video%3D%3Dabc12345678');
+  });
+
+  it('keeps the public counts when Analytics refuses, leaving its signals unknown', async () => {
+    const fetchFn = jest
+      .fn()
+      .mockImplementation((url: string) =>
+        Promise.resolve(
+          url.includes('youtubeanalytics')
+            ? jsonResponse({}, 403)
+            : jsonResponse({ items: [{ statistics: { viewCount: '10' } }] }),
+        ),
+      );
+    const adapter = new YouTubeMetricsAdapter(fetchFn, 'api-key');
+
+    const metrics = await adapter.fetchMetrics(post('YOUTUBE', 'abc12345678'), credentials);
+
+    expect(metrics).toMatchObject({ views: 10, paidViews: null, avgWatchSeconds: null });
+  });
+
+  it('does not call Analytics without the creator', async () => {
+    const fetchFn = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ items: [{ statistics: { viewCount: '10' } }] }));
+    const adapter = new YouTubeMetricsAdapter(fetchFn, 'api-key');
+
+    const metrics = await adapter.fetchMetrics(post('YOUTUBE', 'abc12345678'));
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(metrics.viewsByCountry).toBeNull();
+  });
 });
 
 describe('XMetricsAdapter', () => {
@@ -97,7 +189,16 @@ describe('TikTokMetricsAdapter', () => {
     const fetchFn = jest.fn().mockResolvedValue(
       jsonResponse({
         data: {
-          videos: [{ id: '7', view_count: 800, like_count: 50, comment_count: 4, share_count: 2 }],
+          videos: [
+            {
+              id: '7',
+              create_time: 1_764_576_000,
+              view_count: 800,
+              like_count: 50,
+              comment_count: 4,
+              share_count: 2,
+            },
+          ],
         },
       }),
     );
@@ -105,7 +206,18 @@ describe('TikTokMetricsAdapter', () => {
 
     const metrics = await adapter.fetchMetrics(post('TIKTOK', '7'), credentials);
 
-    expect(metrics).toMatchObject({ views: 800, likes: 50, comments: 4, shares: 2 });
+    // The Display API gives no reach, countries, watch time or promoted split.
+    expect(metrics).toMatchObject({
+      views: 800,
+      likes: 50,
+      comments: 4,
+      shares: 2,
+      reach: null,
+      paidViews: null,
+      avgWatchSeconds: null,
+      viewsByCountry: null,
+    });
+    expect(metrics.publishedAt?.toISOString()).toBe('2025-12-01T08:00:00.000Z');
     expect(JSON.parse(fetchFn.mock.calls[0][1].body)).toEqual({ filters: { video_ids: ['7'] } });
     expect(fetchFn.mock.calls[0][1].headers.Authorization).toBe('Bearer creator-token');
   });
@@ -141,6 +253,7 @@ describe('InstagramMetricsAdapter', () => {
               permalink: 'https://www.instagram.com/reel/C8aBcDeFgHi/',
               like_count: 30,
               comments_count: 5,
+              timestamp: '2026-12-01T10:00:00+0000',
             },
           ],
         }),
@@ -150,15 +263,45 @@ describe('InstagramMetricsAdapter', () => {
           data: [
             { name: 'views', values: [{ value: 9000 }] },
             { name: 'shares', values: [{ value: 12 }] },
+            { name: 'reach', values: [{ value: 4000 }] },
           ],
         }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ data: [{ name: 'ig_reels_avg_watch_time', values: [{ value: 6500 }] }] }),
       );
     const adapter = new InstagramMetricsAdapter(fetchFn, 'app-id');
 
     const metrics = await adapter.fetchMetrics(post('INSTAGRAM', 'C8aBcDeFgHi'), credentials);
 
-    expect(metrics).toMatchObject({ views: 9_000, likes: 30, comments: 5, shares: 12 });
+    expect(metrics).toMatchObject({
+      views: 9_000,
+      likes: 30,
+      comments: 5,
+      shares: 12,
+      reach: 4_000,
+      avgWatchSeconds: 6.5,
+      paidViews: null,
+      viewsByCountry: null,
+    });
+    expect(metrics.publishedAt?.toISOString()).toBe('2026-12-01T10:00:00.000Z');
     expect(String(fetchFn.mock.calls[1][0])).toContain('/222/insights');
+    expect(String(fetchFn.mock.calls[1][0])).toContain('reach');
+  });
+
+  it('leaves watch time unknown for a post that is not a Reel', async () => {
+    const fetchFn = jest
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ data: [{ id: '2', permalink: 'https://www.instagram.com/p/PHOTO/' }] }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ data: [{ name: 'views', values: [{ value: 50 }] }] }))
+      .mockResolvedValueOnce(jsonResponse({ error: 'unsupported metric' }, 400));
+    const adapter = new InstagramMetricsAdapter(fetchFn, 'app-id');
+
+    const metrics = await adapter.fetchMetrics(post('INSTAGRAM', 'PHOTO'), credentials);
+
+    expect(metrics).toMatchObject({ views: 50, avgWatchSeconds: null, reach: null });
   });
 
   it('follows pagination until the post is found', async () => {
@@ -173,12 +316,14 @@ describe('InstagramMetricsAdapter', () => {
       .mockResolvedValueOnce(
         jsonResponse({ data: [{ id: '2', permalink: 'https://www.instagram.com/p/TARGET/' }] }),
       )
-      .mockResolvedValueOnce(jsonResponse({ data: [{ name: 'views', values: [{ value: 1 }] }] }));
+      .mockResolvedValueOnce(jsonResponse({ data: [{ name: 'views', values: [{ value: 1 }] }] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [] }));
     const adapter = new InstagramMetricsAdapter(fetchFn, 'app-id');
 
     await adapter.fetchMetrics(post('INSTAGRAM', 'TARGET'), credentials);
 
-    expect(fetchFn).toHaveBeenCalledTimes(3);
+    // Two media pages, insights, then Reels watch time.
+    expect(fetchFn).toHaveBeenCalledTimes(4);
   });
 
   it('reports a post that is not on the connected account', async () => {
@@ -199,7 +344,9 @@ describe('YouTube and Snapchat account connection', () => {
   it('asks Google for read-only YouTube access with a refresh token', () => {
     const url = new URL(youtubeOAuth.authorizationUrl(app, 'st'));
     expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
-    expect(url.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/youtube.readonly');
+    expect(url.searchParams.get('scope')).toBe(
+      'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly',
+    );
     expect(url.searchParams.get('access_type')).toBe('offline');
     expect(url.searchParams.get('state')).toBe('st');
   });

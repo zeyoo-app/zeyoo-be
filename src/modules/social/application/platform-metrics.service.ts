@@ -52,9 +52,10 @@ export class PlatformMetricsService {
         `Automatic ${post.platform} tracking is not available; enter views manually.`,
       );
     }
-    const credentials = adapter.requiresCreatorToken
-      ? await this.connections.credentialsFor(post.platform, creatorUserId)
-      : null;
+    const credentials =
+      adapter.requiresCreatorToken || adapter.usesCreatorTokenWhenConnected
+        ? await this.connections.credentialsFor(post.platform, creatorUserId)
+        : null;
     return { platform: post.platform, metrics: await adapter.fetchMetrics(post, credentials) };
   }
 }

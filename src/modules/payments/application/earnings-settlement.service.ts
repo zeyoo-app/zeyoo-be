@@ -17,6 +17,7 @@ import { LedgerService } from './ledger.service';
 
 export interface CreatorSettlement {
   creatorUserId: string;
+  /** Counted views: what the payment is worked out on. */
   views: number;
   /** Total credited to the creator for this campaign, including this pass. */
   accruedMinor: number;
@@ -32,10 +33,17 @@ export interface CampaignEarnings {
   spentMinor: number;
   creators: {
     creatorUserId: string;
+    /** Raw views across the creator's posts. */
     views: number;
+    /** Views that count toward pay. */
+    countedViews: number;
     accruedMinor: number;
     paused: boolean;
     risk: RiskLevel;
+    /** 0 to 100 from the view-risk rules; 40+ warns the brand, 70+ pauses earnings. */
+    riskScore: number;
+    /** The rules behind the score, e.g. SPIKE, HOLLOW_ENGAGEMENT. */
+    riskSignals: string[];
   }[];
 }
 
@@ -43,7 +51,14 @@ export interface CreatorCampaignEarnings {
   campaignId: string;
   campaignTitle: string;
   currencyCode: string;
+  /** Raw views across the creator's posts. */
   views: number;
+  /** Views that count toward pay, after paid views and repeat viewers are taken out. */
+  countedViews: number;
+  /** Every post's counted views are frozen, so these earnings won't change. */
+  final: boolean;
+  /** When the earnings become final (or became final); null until a post is tracked. */
+  finalAt: Date | null;
   accruedMinor: number;
   /** The most the creator can earn from the campaign; null when it has no per-creator limit. */
   capMinor: number | null;
@@ -121,10 +136,12 @@ export class EarningsSettlementService {
   async getCampaignEarnings(campaignId: string, requesterId: string): Promise<CampaignEarnings> {
     const campaign = await this.campaigns.requireCampaign(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
-    const [readings, accruedByCreator, pausedCreatorIds] = await Promise.all([
+    const [readings, counted, accruedByCreator, pausedCreatorIds, risks] = await Promise.all([
       this.metrics.latestReadingsByCreator(campaignId),
+      this.metrics.latestCountedViewsByCreator(campaignId),
       this.accruedByCreator(campaignId),
       this.fraud.pausedCreatorIds(campaignId),
+      this.risk.risksForCampaign(campaignId),
     ]);
     const creatorIds = new Set([...readings.keys(), ...accruedByCreator.keys()]);
     return {
@@ -134,9 +151,15 @@ export class EarningsSettlementService {
       creators: [...creatorIds].map((creatorUserId) => ({
         creatorUserId,
         views: readings.get(creatorUserId)?.views ?? 0,
+        countedViews: counted.get(creatorUserId) ?? 0,
         accruedMinor: accruedByCreator.get(creatorUserId) ?? 0,
         paused: pausedCreatorIds.has(creatorUserId),
-        risk: assessEngagement(readings.get(creatorUserId) ?? NO_ENGAGEMENT),
+        // The stored score; readings from before it existed fall back to the old rule.
+        risk:
+          risks.get(creatorUserId)?.level ??
+          assessEngagement(readings.get(creatorUserId) ?? NO_ENGAGEMENT),
+        riskScore: risks.get(creatorUserId)?.score ?? 0,
+        riskSignals: risks.get(creatorUserId)?.signals ?? [],
       })),
     };
   }
@@ -149,7 +172,7 @@ export class EarningsSettlementService {
     }
     const [campaigns, viewsByCampaign, accrued, pausedCampaignIds] = await Promise.all([
       this.campaigns.findManyByIds(campaignIds),
-      this.metrics.latestViewsByCampaignForCreator(creatorUserId),
+      this.metrics.viewTotalsByCampaignForCreator(creatorUserId),
       this.prisma.creatorEarning.findMany({
         where: { creatorUserId, campaignId: { in: campaignIds } },
       }),
@@ -160,7 +183,10 @@ export class EarningsSettlementService {
       campaignId: campaign.id,
       campaignTitle: campaign.title,
       currencyCode: campaign.currencyCode,
-      views: viewsByCampaign.get(campaign.id) ?? 0,
+      views: viewsByCampaign.get(campaign.id)?.views ?? 0,
+      countedViews: viewsByCampaign.get(campaign.id)?.countedViews ?? 0,
+      final: viewsByCampaign.get(campaign.id)?.final ?? false,
+      finalAt: viewsByCampaign.get(campaign.id)?.finalAt ?? null,
       accruedMinor: accruedByCampaign.get(campaign.id) ?? 0,
       capMinor: campaign.maxRewardPerCreatorAmount,
       paused: pausedCampaignIds.has(campaign.id),
@@ -230,7 +256,8 @@ export class EarningsSettlementService {
     const [approvedIds, viewsByCreator, spendableMinor, accruedByCreator, pausedCreatorIds] =
       await Promise.all([
         this.submissions.approvedCreatorIds(campaignId),
-        this.metrics.latestViewsByCreator(campaignId),
+        // Paid on counted views, never raw: paid views and repeat viewers are left out.
+        this.metrics.latestCountedViewsByCreator(campaignId),
         this.spendableMinor(campaign),
         this.accruedByCreator(campaignId),
         this.fraud.pausedCreatorIds(campaignId),

@@ -95,8 +95,9 @@ export const envSchema = z.object({
   // the client must send the store's coordinates (e.g. a pin dropped on a map).
   GOOGLE_MAPS_API_KEY: z.string().optional(),
 
-  // Minutes between automatic view refreshes; 0 disables the scheduler.
-  VIEW_SYNC_INTERVAL_MINUTES: z.coerce.number().int().nonnegative().default(360),
+  // Minutes between checks for posts due a view read (posts are read hourly for 48 hours,
+  // every 6 hours to day 14, then daily), so keep it at 60 or less; 0 disables it.
+  VIEW_SYNC_INTERVAL_MINUTES: z.coerce.number().int().nonnegative().default(15),
 
   // AI assistants. LLM_PROVIDER picks the default provider; staff can switch the
   // provider and model at runtime from the admin console (among configured ones).

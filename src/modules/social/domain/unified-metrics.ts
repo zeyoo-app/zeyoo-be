@@ -8,6 +8,20 @@ export interface UnifiedPostMetrics {
   comments: number | null;
   shares: number | null;
   capturedAt: Date;
+  /**
+   * Signals for counted views and the risk score, where the platform offers them.
+   * Left out or null when it doesn't, so the rule that needs it is skipped.
+   */
+  /** Unique accounts that saw the post. */
+  reach?: number | null;
+  /** Views from ads or boosting. */
+  paidViews?: number | null;
+  /** Average seconds a view lasted. */
+  avgWatchSeconds?: number | null;
+  /** Share of views (0 to 1) by ISO country code. */
+  viewsByCountry?: Record<string, number> | null;
+  /** When the post went live, used to pace reads and freeze its counted views. */
+  publishedAt?: Date | null;
 }
 
 export type MetricsUnavailableReason =
@@ -19,6 +33,8 @@ export type MetricsUnavailableReason =
   | 'NEEDS_CREATOR_CONNECTION'
   | 'POST_NOT_FOUND'
   | 'RATE_LIMITED'
+  /** The post's counted views are frozen (30 days after posting, or the campaign closed). */
+  | 'FROZEN'
   | 'UPSTREAM_ERROR';
 
 /** Raised when a platform's metrics cannot be read; the reason drives the user message. */

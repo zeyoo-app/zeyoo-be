@@ -6,10 +6,19 @@ import { FetchFn, fetchJson, toCount } from './fetch-json';
 const GRAPH_BASE = 'https://graph.instagram.com';
 const MEDIA_PAGE_SIZE = 50;
 const MAX_MEDIA_PAGES = 6;
-const INSIGHT_METRICS = 'views,shares';
+const INSIGHT_METRICS = 'views,shares,reach';
+// Reels only: asked for on its own so a photo post doesn't fail the whole insights call.
+const REELS_WATCH_TIME_METRIC = 'ig_reels_avg_watch_time';
+const MS_PER_SECOND = 1000;
 
 interface MediaPage {
-  data?: { id: string; permalink?: string; like_count?: number; comments_count?: number }[];
+  data?: {
+    id: string;
+    permalink?: string;
+    like_count?: number;
+    comments_count?: number;
+    timestamp?: string;
+  }[];
   paging?: { next?: string };
 }
 
@@ -22,6 +31,10 @@ interface InsightsResponse {
  * `instagram_business_manage_insights`). A link carries a shortcode but insights are
  * keyed by numeric media id, so the creator's own media is paged until the permalink
  * matches. Counts can lag by up to 48 hours (Meta's documented insight delay).
+ *
+ * For counted views it also reads `reach` (unique accounts) and, for Reels, average
+ * watch time. Media insights have no per-country split and boosted views are reported
+ * through the Marketing API instead, so those signals stay null.
  */
 export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
   readonly platform = 'INSTAGRAM' as const;
@@ -47,7 +60,18 @@ export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
       );
     }
     const media = await this.findOwnedMedia(post.postId, credentials.accessToken);
-    const insights = await this.fetchInsights(media.id, credentials.accessToken);
+    const insights = await this.fetchInsights(media.id, credentials.accessToken, INSIGHT_METRICS);
+    const watchTimeMs = await this.fetchInsights(
+      media.id,
+      credentials.accessToken,
+      REELS_WATCH_TIME_METRIC,
+    )
+      .then((reels) => reels.get(REELS_WATCH_TIME_METRIC) ?? null)
+      .catch((error: unknown) => {
+        if (error instanceof MetricsUnavailableError) return null;
+        throw error;
+      });
+    const publishedAt = media.timestamp ? new Date(media.timestamp) : null;
     const views = toCount(insights.get('views'));
     if (views === null) {
       throw new MetricsUnavailableError('UPSTREAM_ERROR', 'Instagram returned no view count.');
@@ -58,6 +82,11 @@ export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
       comments: toCount(media.comments_count),
       shares: toCount(insights.get('shares')),
       capturedAt: new Date(),
+      reach: toCount(insights.get('reach')),
+      paidViews: null,
+      avgWatchSeconds: watchTimeMs === null ? null : watchTimeMs / MS_PER_SECOND,
+      viewsByCountry: null,
+      publishedAt: publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt : null,
     };
   }
 
@@ -66,7 +95,7 @@ export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
     accessToken: string,
   ): Promise<NonNullable<MediaPage['data']>[number]> {
     const query = new URLSearchParams({
-      fields: 'id,permalink,like_count,comments_count',
+      fields: 'id,permalink,like_count,comments_count,timestamp',
       limit: String(MEDIA_PAGE_SIZE),
       access_token: accessToken,
     });
@@ -85,8 +114,12 @@ export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
     );
   }
 
-  private async fetchInsights(mediaId: string, accessToken: string): Promise<Map<string, number>> {
-    const query = new URLSearchParams({ metric: INSIGHT_METRICS, access_token: accessToken });
+  private async fetchInsights(
+    mediaId: string,
+    accessToken: string,
+    metric: string,
+  ): Promise<Map<string, number>> {
+    const query = new URLSearchParams({ metric, access_token: accessToken });
     const body = await fetchJson<InsightsResponse>(
       this.fetchFn,
       `${GRAPH_BASE}/${mediaId}/insights?${query}`,

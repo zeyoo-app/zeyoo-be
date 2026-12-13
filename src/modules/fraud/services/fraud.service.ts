@@ -71,6 +71,35 @@ export class FraudService {
     return fraudCase;
   }
 
+  /**
+   * Opens a case on its own when a creator's view-risk score reaches HIGH, so staff
+   * review it and the creator's earnings on the campaign pause, as a brand's flag does.
+   * Does nothing when a case is already open.
+   */
+  async openAutomaticCase(
+    campaignId: string,
+    creatorUserId: string,
+    note: string,
+  ): Promise<FraudCase | null> {
+    const existing = await this.prisma.fraudCase.findFirst({
+      where: { campaignId, creatorUserId, status: 'OPEN' },
+      select: { id: true },
+    });
+    if (existing) return null;
+    const campaign = await this.campaigns.requireCampaign(campaignId);
+    const fraudCase = await this.prisma.fraudCase.create({
+      data: { campaignId, creatorUserId, level: 'HIGH', note, createdByUserId: null },
+    });
+    await this.notifications.notify({
+      userId: creatorUserId,
+      type: 'FRAUD_FLAGGED',
+      title: 'Earnings paused on a campaign',
+      body: `Your views on "${campaign.title}" show signs of bots or bought views, so the campaign is under review. New earnings are paused until it is cleared. You can dispute this from your submissions.`,
+      link: AppPaths.creatorCampaignSubmissions(campaignId),
+    });
+    return fraudCase;
+  }
+
   async listForCampaign(campaignId: string, requesterId: string): Promise<FraudCaseView[]> {
     await this.assertCampaignMember(campaignId, requesterId);
     const cases = await this.prisma.fraudCase.findMany({

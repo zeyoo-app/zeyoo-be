@@ -4,7 +4,8 @@ import { MetricsUnavailableError, UnifiedPostMetrics } from '../domain/unified-m
 import { FetchFn, fetchJson, toCount } from './fetch-json';
 
 const VIDEO_QUERY_ENDPOINT = 'https://open.tiktokapis.com/v2/video/query/';
-const VIDEO_FIELDS = 'id,view_count,like_count,comment_count,share_count';
+const VIDEO_FIELDS = 'id,create_time,view_count,like_count,comment_count,share_count';
+const MS_PER_SECOND = 1000;
 
 interface TikTokVideoQueryResponse {
   data?: { videos?: Record<string, number | string | undefined>[] };
@@ -15,6 +16,10 @@ interface TikTokVideoQueryResponse {
  * TikTok Display API `POST /v2/video/query/` (scope `video.list`). TikTok only
  * returns videos owned by the authorised user, so the creator must have connected
  * their account; their access token is used, not an app token.
+ *
+ * The Display API gives no reach, countries, watch time or promoted split (those come
+ * only through TikTok's Business API for business accounts), so they stay null and
+ * the rules that need them are skipped.
  */
 export class TikTokMetricsAdapter implements PlatformMetricsAdapter {
   readonly platform = 'TIKTOK' as const;
@@ -59,6 +64,7 @@ export class TikTokMetricsAdapter implements PlatformMetricsAdapter {
       );
     }
     const views = toCount(video.view_count);
+    const createdAt = toCount(video.create_time);
     if (views === null) {
       throw new MetricsUnavailableError('UPSTREAM_ERROR', 'TikTok returned no view count.');
     }
@@ -68,6 +74,11 @@ export class TikTokMetricsAdapter implements PlatformMetricsAdapter {
       comments: toCount(video.comment_count),
       shares: toCount(video.share_count),
       capturedAt: new Date(),
+      reach: null,
+      paidViews: null,
+      avgWatchSeconds: null,
+      viewsByCountry: null,
+      publishedAt: createdAt === null ? null : new Date(createdAt * MS_PER_SECOND),
     };
   }
 }

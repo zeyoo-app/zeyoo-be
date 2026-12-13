@@ -7,6 +7,7 @@ import { IamModule } from '@modules/iam/iam.public';
 import { PlatformConnectionService } from './application/platform-connection.service';
 import { PlatformMetricsService } from './application/platform-metrics.service';
 import { CampaignMetricsController } from './controllers/campaign-metrics.controller';
+import { CreatorViewsController } from './controllers/creator-views.controller';
 import { PlatformConnectionsController } from './controllers/platform-connections.controller';
 import { PLATFORM_METRICS_ADAPTERS } from './domain/platform-metrics-adapter';
 import { HTTP_FETCH } from './infrastructure/fetch-json';
@@ -25,7 +26,7 @@ import { MetricService } from './services/metric.service';
 
 @Module({
   imports: [CampaignsModule, CreatorsModule, IamModule],
-  controllers: [CampaignMetricsController, PlatformConnectionsController],
+  controllers: [CampaignMetricsController, CreatorViewsController, PlatformConnectionsController],
   providers: [
     MetricService,
     PlatformConnectionService,

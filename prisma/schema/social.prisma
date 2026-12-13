@@ -38,8 +38,65 @@ model MetricSnapshot {
   shares        Int
   capturedAt    DateTime       @default(now())
 
+  // Signals the platform gave with this reading; null when it does not report them.
+  // Unique accounts that saw the post.
+  reach           Int?
+  // Views that came from ads or boosting.
+  paidViews       Int?
+  // Average seconds a view lasted.
+  avgWatchSeconds Float?
+  // Share of views (0 to 1) by ISO country code, e.g. {"AE": 0.7, "US": 0.3}.
+  viewsByCountry  Json?
+  // Views that count toward pay: views less paid views, capped at reach x 1.5. Null on
+  // readings recorded before counted views existed, which count in full.
+  countedViews    Int?
+
+  exclusions MetricViewExclusion[]
+
   @@index([campaignId])
   @@index([creatorUserId])
   @@index([submissionId])
   @@map("social_metric_snapshots")
+}
+
+// Why views were left out of a reading's counted views.
+enum ViewExclusionReason {
+  // Views the platform attributes to ads or boosting.
+  PAID_VIEWS
+  // Views beyond reach x 1.5: the same accounts watching again and again.
+  REPEAT_VIEWERS
+}
+
+// One reason a reading's counted views are lower than its raw views, and by how much.
+model MetricViewExclusion {
+  id         String              @id @default(uuid()) @db.Uuid
+  snapshotId String              @db.Uuid
+  reason     ViewExclusionReason
+  views      Int
+
+  snapshot MetricSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([snapshotId])
+  @@map("social_metric_view_exclusions")
+}
+
+// A submitted post being followed over time: when to read it next and when its counted
+// views froze. Read hourly for 48 hours, every 6 hours to day 14, then daily; frozen 30
+// days after posting or when the campaign closes, after which its earnings are final.
+model TrackedPost {
+  submissionId  String         @db.Uuid
+  platform      SocialPlatform
+  campaignId    String         @db.Uuid
+  creatorUserId String         @db.Uuid
+  postedAt      DateTime
+  lastReadAt    DateTime?
+  nextReadAt    DateTime
+  frozenAt      DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@id([submissionId, platform])
+  @@index([campaignId])
+  @@index([creatorUserId])
+  @@map("social_tracked_posts")
 }
