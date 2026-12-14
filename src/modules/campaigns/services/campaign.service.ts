@@ -242,6 +242,7 @@ export class CampaignService {
   async publish(campaignId: string, requesterId: string): Promise<CampaignWithPerk> {
     const campaign = await this.loadManageable(campaignId, requesterId);
     this.assertDraft(campaign);
+    await this.assertPlacesForLocalOnly(campaign);
     if (campaign.kind === 'CASH') {
       await this.assertFunded(campaign);
     } else {
@@ -269,6 +270,7 @@ export class CampaignService {
     if (campaign.kind !== 'PERK') {
       throw new ConflictException('Only a Perk campaign is published with a subscription.');
     }
+    await this.assertPlacesForLocalOnly(campaign);
     await this.assertPerkReady(campaign);
     return this.prisma.campaign.update({
       where: { id: campaign.id },
@@ -611,6 +613,17 @@ export class CampaignService {
     if (!store) {
       throw new ConflictException(
         'Add your store address in Business Info first: creators use it to find you and redeem perks.',
+      );
+    }
+  }
+
+  /** A Local-only campaign with no place could never be joined. */
+  private async assertPlacesForLocalOnly(campaign: Campaign): Promise<void> {
+    if (!campaign.localOnly) return;
+    const places = await this.prisma.campaignPlace.count({ where: { campaignId: campaign.id } });
+    if (places === 0) {
+      throw new ConflictException(
+        'Add at least one place before publishing a Local-only campaign.',
       );
     }
   }

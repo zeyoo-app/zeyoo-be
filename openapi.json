@@ -2601,6 +2601,236 @@
         ]
       }
     },
+    "/nearby/cities": {
+      "get": {
+        "operationId": "MyLocationController_cities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/nearby/campaigns": {
+      "get": {
+        "operationId": "MyLocationController_campaigns",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/me/location": {
+      "get": {
+        "operationId": "MyLocationController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "put": {
+        "operationId": "MyLocationController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLocationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "patch": {
+        "operationId": "MyLocationController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLocationSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "delete": {
+        "operationId": "MyLocationController_forget",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/places": {
+      "get": {
+        "operationId": "CampaignPlacesController_list",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      },
+      "put": {
+        "operationId": "CampaignPlacesController_replace",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplacePlacesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
+    "/campaigns/{campaignId}/local-check": {
+      "post": {
+        "operationId": "CampaignPlacesController_check",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "nearby"
+        ]
+      }
+    },
     "/campaigns/{campaignId}/submissions": {
       "post": {
         "operationId": "CampaignSubmissionsController_submit",
@@ -6358,6 +6588,22 @@
         "properties": {}
       },
       "ApplyToCampaignDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetLocationDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateLocationSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReplacePlacesDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "JoinCheckDto": {
         "type": "object",
         "properties": {}
       },

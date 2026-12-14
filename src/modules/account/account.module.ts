@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CampaignsModule } from '@modules/campaigns/campaigns.public';
 import { CreatorsModule } from '@modules/creators/creators.public';
 import { IamModule } from '@modules/iam/iam.public';
+import { NearbyModule } from '@modules/nearby/nearby.public';
 import { NotificationsModule } from '@modules/notifications/notifications.public';
 import { PaymentsModule } from '@modules/payments/payments.public';
 import { SocialModule } from '@modules/social/social.public';
@@ -13,6 +14,7 @@ import { AccountDeletionService } from './account-deletion.service';
     IamModule,
     CampaignsModule,
     CreatorsModule,
+    NearbyModule,
     NotificationsModule,
     PaymentsModule,
     SocialModule,

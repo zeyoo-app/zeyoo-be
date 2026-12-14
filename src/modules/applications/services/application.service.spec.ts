@@ -4,6 +4,7 @@ import { PrismaService } from '@platform/database/prisma.service';
 import { CampaignService, InvitationService } from '@modules/campaigns/campaigns.public';
 import { CreatorProfileService } from '@modules/creators/creators.public';
 import { OrganizationService } from '@modules/iam/iam.public';
+import { NearbyService } from '@modules/nearby/nearby.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { ApplicationService } from './application.service';
 
@@ -17,6 +18,7 @@ interface Mocks {
   findApplication: jest.Mock;
   update: jest.Mock;
   notify: jest.Mock;
+  assertMayJoin: jest.Mock;
 }
 
 function buildCampaign(overrides: Partial<Campaign> = {}): Campaign {
@@ -40,6 +42,7 @@ function setup(campaign: Campaign): { service: ApplicationService; mocks: Mocks 
     findApplication: jest.fn(),
     update: jest.fn().mockResolvedValue({} as Application),
     notify: jest.fn().mockResolvedValue(undefined),
+    assertMayJoin: jest.fn().mockResolvedValue(undefined),
   };
   const prisma = {
     application: {
@@ -62,6 +65,7 @@ function setup(campaign: Campaign): { service: ApplicationService; mocks: Mocks 
     memberUserIds: jest.fn().mockResolvedValue(['brand-owner', 'brand-editor']),
   } as unknown as OrganizationService;
   const notifications = { notify: mocks.notify } as unknown as NotificationService;
+  const nearby = { assertMayJoin: mocks.assertMayJoin } as unknown as NearbyService;
   const profiles = {
     summariesByUserIds: jest
       .fn()
@@ -75,6 +79,7 @@ function setup(campaign: Campaign): { service: ApplicationService; mocks: Mocks 
       organizations,
       notifications,
       profiles,
+      nearby,
     ),
     mocks,
   };
@@ -194,9 +199,9 @@ describe('ApplicationService.joinBySubmitting', () => {
   it('needs the terms accepted by a newcomer', async () => {
     const { service, mocks } = setup(buildCampaign());
 
-    await expect(service.joinBySubmitting('campaign-1', 'creator-1', undefined)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      service.joinBySubmitting('campaign-1', 'creator-1', undefined),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
@@ -258,5 +263,26 @@ describe('ApplicationService.joinBySubmitting', () => {
     await expect(service.joinBySubmitting('campaign-1', 'creator-1', true)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+describe('ApplicationService and Local-only campaigns', () => {
+  it('refuses to apply without a passed location check', async () => {
+    const { service, mocks } = setup(buildCampaign({ visibility: 'PUBLIC', localOnly: true }));
+    mocks.assertMayJoin.mockRejectedValue(new ForbiddenException('Check your location.'));
+
+    await expect(service.apply('campaign-1', 'creator-1', acceptTerms)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('asks the nearby module before creating the application', async () => {
+    const campaign = buildCampaign({ visibility: 'PUBLIC', localOnly: true });
+    const { service, mocks } = setup(campaign);
+
+    await service.apply('campaign-1', 'creator-1', acceptTerms);
+
+    expect(mocks.assertMayJoin).toHaveBeenCalledWith(campaign, 'creator-1');
   });
 });
