@@ -1,0 +1,144 @@
+// Templated outreach and negotiation (spec §9). Owned by the campaigns module.
+// Brands reach creators only inside Zeyoo with approved templates; a creator can make
+// one counter-offer and up to 3 rounds settle that creator's own terms. Every message
+// and offer is kept so staff can use it in disputes.
+
+enum OutreachMessageKind {
+  // The brand's first templated message, with round 1 of the offer.
+  INVITATION
+  // A reminder while the brand's offer is still open (at most 2, 72 h apart).
+  FOLLOW_UP
+  // The creator countered; sent to the brand.
+  COUNTER_OFFER
+  // The brand countered the creator's counter; sent to the creator.
+  BRAND_COUNTER
+  OFFER_ACCEPTED
+  OFFER_DECLINED
+  OFFER_EXPIRED
+  // The one email allowed to someone not yet on Zeyoo; never followed up.
+  EMAIL_INVITE
+}
+
+enum OfferParty {
+  BRAND
+  CREATOR
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  COUNTERED
+  EXPIRED
+}
+
+model OutreachMessage {
+  id             String              @id @default(uuid()) @db.Uuid
+  campaignId     String              @db.Uuid
+  // Null only for an email invite to someone not on Zeyoo.
+  invitationId   String?             @db.Uuid
+  organizationId String              @db.Uuid
+  creatorUserId  String?             @db.Uuid
+  recipientEmail String?
+  // Who acted (cross-module user ref); null when the system wrote it (expiry).
+  senderUserId   String?             @db.Uuid
+  senderParty    OfferParty?
+  kind           OutreachMessageKind
+  // The template's key and the values put in its braces, kept as sent.
+  template       String
+  fields         Json                @default("{}")
+  brandNote      String?
+  bodyEn         String
+  bodyAr         String
+  offerId        String?             @db.Uuid
+  // Whether a push went out, and why not (QUIET_HOURS, PUSH_OFF, NO_DEVICE).
+  pushSent       Boolean             @default(false)
+  pushHeldReason String?
+  createdAt      DateTime            @default(now())
+
+  campaign   Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  invitation CampaignInvitation? @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  offer      CampaignOffer?      @relation(fields: [offerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, kind, createdAt])
+  @@index([invitationId, createdAt])
+  @@index([campaignId, recipientEmail])
+  @@map("outreach_messages")
+}
+
+// One round of a negotiation. Round 1 is the brand's invitation at the standard
+// reward; the creator may counter once; the brand may counter that; 3 rounds at most.
+model CampaignOffer {
+  id                String      @id @default(uuid()) @db.Uuid
+  invitationId      String      @db.Uuid
+  campaignId        String      @db.Uuid
+  organizationId    String      @db.Uuid
+  creatorUserId     String      @db.Uuid
+  round             Int
+  proposedBy        OfferParty
+  proposedByUserId  String      @db.Uuid
+  // Same unit as the campaign's reward (per post, or per 1,000 views); minor units.
+  // Null on Perk campaigns, where only the number of posts is negotiated.
+  rewardAmount      Int?
+  postCount         Int         @default(1)
+  currencyCode      String
+  status            OfferStatus @default(PENDING)
+  expiresAt         DateTime
+  respondedAt       DateTime?
+  respondedByUserId String?     @db.Uuid
+  createdAt         DateTime    @default(now())
+
+  invitation CampaignInvitation    @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  messages   OutreachMessage[]
+  terms      CampaignCreatorTerms?
+
+  @@unique([invitationId, round])
+  @@index([status, expiresAt])
+  @@index([campaignId, creatorUserId])
+  @@map("campaign_offers")
+}
+
+// An accepted offer: that creator's own terms on the campaign. Earnings use these in
+// place of the standard reward, still within the budget and the per-creator cap.
+model CampaignCreatorTerms {
+  id            String   @id @default(uuid()) @db.Uuid
+  campaignId    String   @db.Uuid
+  creatorUserId String   @db.Uuid
+  offerId       String   @unique @db.Uuid
+  rewardAmount  Int?
+  postCount     Int
+  currencyCode  String
+  agreedAt      DateTime @default(now())
+
+  campaign Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  offer    CampaignOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, creatorUserId])
+  @@map("campaign_creator_terms")
+}
+
+// A user's outreach settings. "Receive offers from brands" is on by default; time zone
+// and language decide quiet hours and which template language they are sent.
+model OutreachPreference {
+  userId             String   @id @db.Uuid
+  receiveBrandOffers Boolean  @default(true)
+  // IANA name, e.g. Asia/Riyadh, reported by the apps.
+  timeZone           String?
+  // "en" or "ar".
+  locale             String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("outreach_preferences")
+}
+
+// "Mute this brand": no more outreach from the organization until unmuted.
+model CreatorBrandMute {
+  id             String   @id @default(uuid()) @db.Uuid
+  creatorUserId  String   @db.Uuid
+  organizationId String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  @@unique([creatorUserId, organizationId])
+  @@map("creator_brand_mutes")
+}
