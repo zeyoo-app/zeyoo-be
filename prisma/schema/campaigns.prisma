@@ -49,6 +49,8 @@ enum InvitationStatus {
   ACCEPTED
   DECLINED
   REVOKED
+  // The brand's outreach offer lapsed after 5 days without an answer.
+  EXPIRED
 }
 
 model Category {
@@ -110,14 +112,16 @@ model Campaign {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  category       Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  perk           CampaignPerk?
-  participations PerkParticipation[]
-  invitations    CampaignInvitation[]
-  applications   Application[]
-  submissions    Submission[]
-  places         CampaignPlace[]
+  organization     Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category         Category?              @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  perk             CampaignPerk?
+  participations   PerkParticipation[]
+  invitations      CampaignInvitation[]
+  applications     Application[]
+  submissions      Submission[]
+  places           CampaignPlace[]
+  outreachMessages OutreachMessage[]
+  creatorTerms     CampaignCreatorTerms[]
 
   @@index([organizationId])
   @@index([status, visibility])
@@ -158,7 +162,9 @@ model CampaignInvitation {
   createdAt       DateTime         @default(now())
   respondedAt     DateTime?
 
-  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  messages OutreachMessage[]
+  offers   CampaignOffer[]
 
   @@unique([campaignId, creatorUserId])
   @@index([creatorUserId])
