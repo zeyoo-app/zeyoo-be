@@ -2,7 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Principal } from '@platform/auth';
 import { Permission, RequirePermission } from '@platform/rbac';
-import { SubmissionService, SubmissionWithRevisions } from '../services/submission.service';
+import { OwnSubmission, SubmissionService } from '../services/submission.service';
 
 @ApiTags('submissions')
 @ApiBearerAuth()
@@ -12,7 +12,7 @@ export class MySubmissionsController {
   constructor(private readonly submissions: SubmissionService) {}
 
   @Get()
-  list(@CurrentUser() principal: Principal): Promise<SubmissionWithRevisions[]> {
+  list(@CurrentUser() principal: Principal): Promise<OwnSubmission[]> {
     return this.submissions.listOwn(principal.userId);
   }
 }

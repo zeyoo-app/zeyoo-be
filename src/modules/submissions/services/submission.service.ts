@@ -31,6 +31,11 @@ export type RevisionWithPosts = SubmissionRevision & { posts: SubmissionPost[] }
 export type SubmissionWithRevisions = Submission & { revisions: RevisionWithPosts[] };
 export type SubmissionDetail = SubmissionWithRevisions & { reviews: Review[] };
 
+/** A creator's own submission, with the campaign and brand it belongs to for their list. */
+export type OwnSubmission = SubmissionWithRevisions & {
+  campaign: { title: string; organization: { name: string; logoUrl: string | null } };
+};
+
 /** A submission as a brand sees it: who made it, and whether those accounts are verified. */
 export type SubmissionForReview = SubmissionWithRevisions & {
   creator: Pick<CreatorSummary, 'displayName' | 'username' | 'avatarUrl'> | null;
@@ -250,11 +255,14 @@ export class SubmissionService {
   }
 
   // Reviews come along so the creator sees why changes were requested or it was rejected.
-  listOwn(creatorUserId: string): Promise<SubmissionWithRevisions[]> {
+  listOwn(creatorUserId: string): Promise<OwnSubmission[]> {
     return this.prisma.submission.findMany({
       where: { creatorUserId },
       include: {
         revisions: REVISIONS_WITH_POSTS,
+        campaign: {
+          select: { title: true, organization: { select: { name: true, logoUrl: true } } },
+        },
         // Only what the creator needs: not who on the brand's team reviewed it.
         reviews: {
           orderBy: { createdAt: 'asc' },
