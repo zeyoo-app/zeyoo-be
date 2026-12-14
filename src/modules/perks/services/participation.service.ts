@@ -23,6 +23,7 @@ import { AppPaths } from '@platform/links';
 import { CampaignService, type CampaignWithBrand } from '@modules/campaigns/campaigns.public';
 import { CreatorProfileService } from '@modules/creators/creators.public';
 import { OrganizationService } from '@modules/iam/iam.public';
+import { NearbyService } from '@modules/nearby/nearby.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { MetricService } from '@modules/social/social.public';
 import {
@@ -113,6 +114,7 @@ export class ParticipationService implements OnModuleInit, PerkSubmissionGate {
     private readonly submissions: SubmissionService,
     private readonly reviews: ReviewService,
     private readonly vouchers: VoucherService,
+    private readonly nearby: NearbyService,
   ) {}
 
   onModuleInit(): void {
@@ -133,6 +135,7 @@ export class ParticipationService implements OnModuleInit, PerkSubmissionGate {
     if (campaign.endDate <= new Date()) {
       throw new ConflictException('This campaign has ended.');
     }
+    await this.nearby.assertMayJoin(campaign, creatorUserId);
 
     const existing = await this.prisma.perkParticipation.findUnique({
       where: { campaignId_creatorUserId: { campaignId, creatorUserId } },

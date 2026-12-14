@@ -228,7 +228,9 @@ export const youtubeOAuth: PlatformOAuth = {
       client_id: app.clientId,
       redirect_uri: app.redirectUri,
       response_type: 'code',
-      scope: 'https://www.googleapis.com/auth/youtube.readonly',
+      // Analytics adds watch time, countries and ad views for counted views.
+      scope:
+        'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly',
       access_type: 'offline',
       prompt: 'consent',
       include_granted_scopes: 'true',

@@ -14,6 +14,7 @@ export const AppPaths = {
   creatorCampaign: (campaignId: string): string => `/creator/campaigns/${campaignId}`,
   creatorCampaignSubmissions: (campaignId: string): string =>
     `/creator/campaigns/${campaignId}/submissions`,
+  creatorNearby: '/creator/nearby',
   creatorWallet: '/creator/wallet',
   creatorOutreach: (invitationId: string): string => `/creator/offers/${invitationId}`,
   brandOutreach: (campaignId: string, invitationId: string): string =>

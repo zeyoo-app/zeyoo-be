@@ -22,6 +22,7 @@ interface Mocks {
   liveCount: jest.Mock;
   plan: jest.Mock;
   store: jest.Mock;
+  placeCount: jest.Mock;
 }
 
 type TestCampaign = Campaign & { perk: CampaignPerk | null };
@@ -29,6 +30,7 @@ type TestCampaign = Campaign & { perk: CampaignPerk | null };
 function buildCampaign(overrides: Partial<TestCampaign> = {}): TestCampaign {
   return {
     kind: 'CASH',
+    localOnly: false,
     perk: null,
     publishRequestedAt: null,
     id: 'campaign-1',
@@ -121,6 +123,7 @@ function setup(campaign: TestCampaign): { service: CampaignService; mocks: Mocks
     liveCount: jest.fn().mockResolvedValue(0),
     plan: jest.fn().mockResolvedValue(NOT_SUBSCRIBED),
     store: jest.fn().mockResolvedValue(STORE),
+    placeCount: jest.fn().mockResolvedValue(0),
   };
   const prisma = {
     campaign: {
@@ -129,6 +132,7 @@ function setup(campaign: TestCampaign): { service: CampaignService; mocks: Mocks
       count: mocks.liveCount,
     },
     campaignInvitation: { findFirst: mocks.findInvitation },
+    campaignPlace: { count: mocks.placeCount },
     application: { findFirst: mocks.findApplication },
     perkParticipation: { findFirst: jest.fn().mockResolvedValue(null) },
     submission: { findFirst: mocks.findSubmission, groupBy: mocks.groupSubmissions },
@@ -430,5 +434,22 @@ describe('CampaignService close hook', () => {
     await expect(service.closeAsAdmin('campaign-1', 'admin-1')).resolves.toMatchObject({
       status: 'CLOSED',
     });
+  });
+});
+
+describe('CampaignService.publish (Local only)', () => {
+  it('refuses a Local-only campaign with no place', async () => {
+    const { service } = setup(buildCampaign({ localOnly: true }));
+
+    await expect(service.publish('campaign-1', 'user-1')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('publishes a Local-only campaign that has a place', async () => {
+    const { service, mocks } = setup(buildCampaign({ localOnly: true }));
+    mocks.placeCount.mockResolvedValue(1);
+
+    const published = await service.publish('campaign-1', 'user-1');
+
+    expect(published.status).toBe('PUBLISHED');
   });
 });

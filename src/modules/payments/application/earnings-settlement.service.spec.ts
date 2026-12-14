@@ -67,7 +67,13 @@ function build({
     { assertMember: jest.fn().mockResolvedValue(undefined) } as never,
     { approvedCreatorIds: jest.fn().mockResolvedValue(approvedCreators) } as never,
     {
-      latestViewsByCreator: jest.fn().mockResolvedValue(new Map(Object.entries(views))),
+      // Raw views are ten times the counted ones, so a test paying on raw would show it.
+      latestViewsByCreator: jest
+        .fn()
+        .mockResolvedValue(
+          new Map(Object.entries(views).map(([id, counted]) => [id, (counted as number) * 10])),
+        ),
+      latestCountedViewsByCreator: jest.fn().mockResolvedValue(new Map(Object.entries(views))),
     } as never,
     { totalSucceededMinor: jest.fn().mockResolvedValue(fundedMinor) } as never,
     ledger as never,
@@ -162,7 +168,8 @@ describe('EarningsSettlementService', () => {
     expect(notify.mock.calls[0][0].body).toContain('clears for withdrawal');
   });
 
-  it('credits an approved creator for their views', async () => {
+  it('credits an approved creator for their counted views, never raw views', async () => {
+    // 20,000 counted of 200,000 raw: pays 20 × the rate per 1,000.
     const { service, ledger } = build({ views: { 'creator-1': 20_000 } });
 
     const summary = await service.settleCampaign('campaign-1', 'brand-user');
@@ -296,9 +303,19 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       {} as never,
       { campaignIdsForCreator: jest.fn().mockResolvedValue(['campaign-1', 'campaign-2']) } as never,
       {
-        latestViewsByCampaignForCreator: jest
-          .fn()
-          .mockResolvedValue(new Map([['campaign-1', 4_000]])),
+        viewTotalsByCampaignForCreator: jest.fn().mockResolvedValue(
+          new Map([
+            [
+              'campaign-1',
+              {
+                views: 4_000,
+                countedViews: 3_100,
+                final: true,
+                finalAt: new Date('2026-12-01T00:00:00Z'),
+              },
+            ],
+          ]),
+        ),
       } as never,
       {} as never,
       {} as never,
@@ -318,6 +335,8 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       expect.objectContaining({
         campaignId: 'campaign-1',
         views: 4_000,
+        countedViews: 3_100,
+        final: true,
         accruedMinor: 1_200,
         capMinor: 5_000,
         paused: true,
@@ -325,6 +344,9 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       expect.objectContaining({
         campaignId: 'campaign-2',
         views: 0,
+        countedViews: 0,
+        final: false,
+        finalAt: null,
         accruedMinor: 0,
         capMinor: null,
       }),

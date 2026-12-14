@@ -48,6 +48,8 @@ const campaignFields = z.object({
   contentType: contentTypeSchema.default('UGC'),
   categoryId: z.string().uuid().optional(),
   visibility: visibilitySchema.default('PUBLIC'),
+  /** Only creators inside one of the campaign's places (set with PUT places) may join. */
+  localOnly: z.boolean().optional(),
   /** Defaults to now: the create screens only ask for an end date. */
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date(),

@@ -18,7 +18,10 @@ export const rejectVerificationSchema = z.object({
   note: z.string().trim().min(5).max(500),
 });
 
+export const setOrganizationSsoSchema = z.object({ enabled: z.boolean() });
+
 export class CreateCategoryDto extends createZodDto(createCategorySchema) {}
 export class AddStaffDto extends createZodDto(addStaffSchema) {}
 export class ChangeStaffRoleDto extends createZodDto(changeStaffRoleSchema) {}
 export class RejectVerificationDto extends createZodDto(rejectVerificationSchema) {}
+export class SetOrganizationSsoDto extends createZodDto(setOrganizationSsoSchema) {}

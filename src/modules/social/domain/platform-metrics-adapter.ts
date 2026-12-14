@@ -17,6 +17,11 @@ export interface CreatorCredentials {
 export interface PlatformMetricsAdapter {
   readonly platform: SocialPlatform;
   readonly requiresCreatorToken: boolean;
+  /**
+   * Reads public counts without the creator, but gets more (watch time, countries,
+   * ad views) with their token when they have connected. YouTube Analytics, for one.
+   */
+  readonly usesCreatorTokenWhenConnected?: boolean;
   /** False until the app-level keys for this platform are present in the environment. */
   isConfigured(): boolean;
   fetchMetrics(

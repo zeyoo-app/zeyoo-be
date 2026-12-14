@@ -13,7 +13,8 @@ interface XTweetsResponse {
 /**
  * X API v2 `GET /2/tweets?tweet.fields=public_metrics` with an app-only bearer
  * token. `impression_count` is the view count; `retweet_count` + `quote_count` are
- * reported together as shares.
+ * reported together as shares. X gives no reach, countries, watch time or paid split,
+ * so campaigns on X are best paid per approved post rather than per view.
  */
 export class XMetricsAdapter implements PlatformMetricsAdapter {
   readonly platform = 'X' as const;

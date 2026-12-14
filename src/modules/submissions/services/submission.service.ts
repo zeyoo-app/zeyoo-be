@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -30,6 +31,11 @@ import { SubmitContentDto } from '../dto/submit-content.dto';
 export type RevisionWithPosts = SubmissionRevision & { posts: SubmissionPost[] };
 export type SubmissionWithRevisions = Submission & { revisions: RevisionWithPosts[] };
 export type SubmissionDetail = SubmissionWithRevisions & { reviews: Review[] };
+
+/** A creator's own submission, with the campaign and brand it belongs to for their list. */
+export type OwnSubmission = SubmissionWithRevisions & {
+  campaign: { title: string; organization: { name: string; logoUrl: string | null } };
+};
 
 /** A submission as a brand sees it: who made it, and whether those accounts are verified. */
 export type SubmissionForReview = SubmissionWithRevisions & {
@@ -72,9 +78,14 @@ export interface PerkSubmissionGate {
   onResubmitted(tx: Prisma.TransactionClient, submission: Submission): Promise<void>;
 }
 
+/** Runs after a creator submits content (the Open API sends submission.created). */
+export type SubmittedListener = (submission: Submission) => Promise<void>;
+
 @Injectable()
 export class SubmissionService {
+  private readonly logger = new Logger(SubmissionService.name);
   private perkGate: PerkSubmissionGate | null = null;
+  private readonly submittedListeners: SubmittedListener[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -111,7 +122,20 @@ export class SubmissionService {
       return submission;
     });
     await this.tellBrandTeam(campaignId, creatorUserId, 'submitted content to');
+    // The submission is saved either way; a follow-up that fails is logged, not surfaced.
+    for (const listener of this.submittedListeners) {
+      try {
+        await listener(created);
+      } catch (error) {
+        this.logger.error(`After submission ${created.id}: ${String(error)}`);
+      }
+    }
     return created;
+  }
+
+  /** Lets another module act on a new submission (the Open API's webhooks). */
+  onSubmitted(listener: SubmittedListener): void {
+    this.submittedListeners.push(listener);
   }
 
   /** Called once at start-up by the perks module. */
@@ -250,11 +274,14 @@ export class SubmissionService {
   }
 
   // Reviews come along so the creator sees why changes were requested or it was rejected.
-  listOwn(creatorUserId: string): Promise<SubmissionWithRevisions[]> {
+  listOwn(creatorUserId: string): Promise<OwnSubmission[]> {
     return this.prisma.submission.findMany({
       where: { creatorUserId },
       include: {
         revisions: REVISIONS_WITH_POSTS,
+        campaign: {
+          select: { title: true, organization: { select: { name: true, logoUrl: true } } },
+        },
         // Only what the creator needs: not who on the brand's team reviewed it.
         reviews: {
           orderBy: { createdAt: 'asc' },

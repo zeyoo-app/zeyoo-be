@@ -89,6 +89,8 @@ model Campaign {
   kind        CampaignKind        @default(CASH)
   visibility  CampaignVisibility  @default(PUBLIC)
   status      CampaignStatus      @default(DRAFT)
+  // Only creators inside one of the campaign's places may join; others still see it.
+  localOnly   Boolean             @default(false)
 
   startDate DateTime
   endDate   DateTime
@@ -117,6 +119,7 @@ model Campaign {
   invitations      CampaignInvitation[]
   applications     Application[]
   submissions      Submission[]
+  places           CampaignPlace[]
   outreachMessages OutreachMessage[]
   creatorTerms     CampaignCreatorTerms[]
 

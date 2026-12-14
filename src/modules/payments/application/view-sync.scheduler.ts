@@ -7,10 +7,11 @@ import { ViewTrackingService } from './view-tracking.service';
 const MINUTES_TO_MS = 60_000;
 
 /**
- * Periodically re-reads views for every live campaign so brands see current numbers
- * without pressing sync. It only records views; nobody is paid until the brand
- * approves or pays. Runs once per interval across all processes; disabled when the
- * interval is 0 and in tests.
+ * Ticks through the read cadence: each run reads only the posts whose next read is due
+ * (hourly for 48 hours, every 6 hours to day 14, then daily) and freezes posts that
+ * reached 30 days. It only records views; nobody is paid until the brand approves or
+ * pays. The interval is how often it checks, so keep it at an hour or less for hourly
+ * reads. Runs once per interval across all processes; disabled when 0 and in tests.
  */
 @Injectable()
 export class ViewSyncScheduler implements OnModuleInit {

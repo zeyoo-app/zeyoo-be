@@ -76,6 +76,26 @@ export const envSchema = z.object({
   GOOGLE_OAUTH_CLIENT_IDS: z.string().default(''),
   APPLE_OAUTH_CLIENT_IDS: z.string().default(''),
 
+  // Enterprise single sign-on (SAML/OIDC) through a self-hosted Ory Polis service.
+  // Without POLIS_API_KEY the SSO endpoints answer "not configured".
+  // POLIS_URL is how the API reaches Polis (may be a private address);
+  // POLIS_EXTERNAL_URL is Polis's public address, used for browser redirects and the
+  // ACS / redirect URLs shown to customers (defaults to POLIS_URL).
+  POLIS_URL: z.string().url().default('http://localhost:5225'),
+  POLIS_EXTERNAL_URL: z.string().url().optional(),
+  POLIS_API_KEY: z.string().optional(),
+  // Must equal Polis's CLIENT_SECRET_VERIFIER; sent as the client secret on token exchange.
+  POLIS_CLIENT_SECRET_VERIFIER: z.string().default('dummy'),
+  // Groups Zeyoo's connections inside Polis (tenant = organization id).
+  POLIS_PRODUCT: z.string().min(1).default('zeyoo'),
+  // The SAML entity ID (audience); must equal Polis's SAML_AUDIENCE.
+  POLIS_SAML_AUDIENCE: z.string().min(1).default('https://saml.boxyhq.com'),
+  // This API's public origin, so Polis can send people back to /v1/auth/sso/callback.
+  API_PUBLIC_URL: z.string().url().default('http://localhost:3000'),
+  // Where an SSO sign-in may land besides APP_WEB_URL: app deep-link prefixes and
+  // extra web origins, comma-separated.
+  SSO_ALLOWED_REDIRECTS: z.string().default('zeyoo://'),
+
   // Reading a post's views from each platform. Every key is optional: a platform
   // whose key is missing falls back to manual view entry. YouTube and X use an
   // app-level key; Instagram and TikTok also need each creator to connect their own
@@ -122,8 +142,9 @@ export const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
 
-  // Minutes between automatic view refreshes; 0 disables the scheduler.
-  VIEW_SYNC_INTERVAL_MINUTES: z.coerce.number().int().nonnegative().default(360),
+  // Minutes between checks for posts due a view read (posts are read hourly for 48 hours,
+  // every 6 hours to day 14, then daily), so keep it at 60 or less; 0 disables it.
+  VIEW_SYNC_INTERVAL_MINUTES: z.coerce.number().int().nonnegative().default(15),
 
   // AI assistants. LLM_PROVIDER picks the default provider; staff can switch the
   // provider and model at runtime from the admin console (among configured ones).

@@ -7,7 +7,15 @@ import { CreatorProfileService } from '@modules/creators/creators.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { MetricService } from '@modules/social/social.public';
-import { assessEngagement } from '../domain/risk-rules';
+import {
+  assessEngagement,
+  riskLevelForScore,
+  scoreViewRisk,
+  VIEW_RISK_RULES,
+  ViewRisk,
+  ViewRiskSignal,
+} from '../domain/risk-rules';
+import { FraudService } from './fraud.service';
 
 const RANK: Record<RiskLevel, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
 
@@ -19,8 +27,29 @@ export interface CampaignRiskAlert {
   creatorUserId: string;
   creatorName: string;
   level: RiskLevel;
+  /** 0 to 100 from the view-risk rules. */
+  score: number;
+  /** The rules behind the score, e.g. SPIKE, HOLLOW_ENGAGEMENT. */
+  signals: string[];
   raisedAt: string;
 }
+
+/** A creator's stored risk on one campaign. */
+export interface CreatorCampaignRisk {
+  level: RiskLevel;
+  score: number;
+  signals: string[];
+}
+
+/** What the brand is told each signal means, in the alert. */
+const SIGNAL_TEXT: Record<ViewRiskSignal, string> = {
+  INTERACTIONS_EXCEED_VIEWS: 'more interactions than views',
+  INTERACTIONS_WITHOUT_VIEWS: 'engagement with no recorded views',
+  SPIKE: 'a sudden jump in views without matching likes or comments',
+  HOLLOW_ENGAGEMENT: 'very few likes or comments for the views',
+  WRONG_AUDIENCE: "most views from outside the campaign's countries",
+  NO_WATCHING: 'views lasting under 2 seconds on average',
+};
 
 /**
  * Watches every new view reading. Re-assesses the creator's engagement on that campaign
@@ -39,6 +68,7 @@ export class RiskMonitorService implements OnModuleInit {
     private readonly organizations: OrganizationService,
     private readonly profiles: CreatorProfileService,
     private readonly notifications: NotificationService,
+    private readonly fraud: FraudService,
   ) {}
 
   onModuleInit(): void {
@@ -47,26 +77,68 @@ export class RiskMonitorService implements OnModuleInit {
     });
   }
 
+  /**
+   * Scores each of the creator's posts on the campaign from its reads, keeps the riskiest
+   * as the creator's score, and acts on the level it falls in: MEDIUM warns the brand,
+   * HIGH also opens a fraud case, which pauses the creator's earnings.
+   */
   async reassess(
     snapshot: Pick<MetricSnapshot, 'campaignId' | 'creatorUserId'>,
   ): Promise<RiskLevel> {
     const { campaignId, creatorUserId } = snapshot;
-    const readings = await this.metrics.latestReadingsByCreator(campaignId);
-    const reading = readings.get(creatorUserId);
-    const level = reading ? assessEngagement(reading) : 'LOW';
+    const risk = await this.scoreCreator(campaignId, creatorUserId);
+    const { level } = risk;
 
     const key = { campaignId_creatorUserId: { campaignId, creatorUserId } };
     const previous = await this.prisma.creatorRiskState.findUnique({ where: key });
     const rose = RANK[level] > RANK[previous?.level ?? 'LOW'];
+    const state = { level, score: risk.score, signals: risk.signals };
     await this.prisma.creatorRiskState.upsert({
       where: key,
-      create: { campaignId, creatorUserId, level, raisedAt: rose ? new Date() : null },
-      update: { level, ...(rose ? { raisedAt: new Date() } : {}) },
+      create: { campaignId, creatorUserId, ...state, raisedAt: rose ? new Date() : null },
+      update: { ...state, ...(rose ? { raisedAt: new Date() } : {}) },
     });
     if (rose) {
-      await this.alertBrand(campaignId, creatorUserId, level);
+      await this.alertBrand(campaignId, creatorUserId, risk);
+      if (level === 'HIGH') {
+        await this.fraud.openAutomaticCase(
+          campaignId,
+          creatorUserId,
+          `Opened automatically: view-risk score ${risk.score}/100 (${describe(risk.signals)}).`,
+        );
+      }
     }
     return level;
+  }
+
+  /** The riskiest of the creator's posts on the campaign. */
+  private async scoreCreator(campaignId: string, creatorUserId: string): Promise<ViewRisk> {
+    const latest = await this.metrics.latestByPlatformForCreator(campaignId, creatorUserId);
+    // The campaign has no target countries yet, so the wrong-audience rule is skipped
+    // until it does; the rule itself is ready for them.
+    const targetCountries = null;
+    let riskiest: ViewRisk = { score: 0, level: 'LOW', signals: [] };
+    for (const snapshot of latest.values()) {
+      const risk = snapshot.submissionId
+        ? scoreViewRisk({
+            readings: await this.metrics.readingsForPost(snapshot.submissionId, snapshot.platform),
+            targetCountries,
+          })
+        : legacyRisk(snapshot);
+      if (risk.score > riskiest.score) riskiest = risk;
+    }
+    return riskiest;
+  }
+
+  /** Each creator's stored risk on the campaign, for the brand's earnings view. */
+  async risksForCampaign(campaignId: string): Promise<Map<string, CreatorCampaignRisk>> {
+    const states = await this.prisma.creatorRiskState.findMany({ where: { campaignId } });
+    return new Map(
+      states.map((state) => [
+        state.creatorUserId,
+        { level: state.level, score: state.score, signals: state.signals },
+      ]),
+    );
   }
 
   /**
@@ -107,6 +179,8 @@ export class RiskMonitorService implements OnModuleInit {
       creatorUserId: state.creatorUserId,
       creatorName: names.get(state.creatorUserId)?.displayName ?? 'Creator',
       level: state.level,
+      score: state.score,
+      signals: state.signals,
       raisedAt: (state.raisedAt ?? state.updatedAt).toISOString(),
     }));
   }
@@ -114,7 +188,7 @@ export class RiskMonitorService implements OnModuleInit {
   private async alertBrand(
     campaignId: string,
     creatorUserId: string,
-    level: RiskLevel,
+    risk: ViewRisk,
   ): Promise<void> {
     const campaign = await this.campaigns.requireCampaign(campaignId);
     const [memberIds, names] = await Promise.all([
@@ -122,18 +196,42 @@ export class RiskMonitorService implements OnModuleInit {
       this.profiles.summariesByUserIds([creatorUserId]),
     ]);
     const creator = names.get(creatorUserId)?.displayName ?? 'A creator';
+    const reasons = describe(risk.signals);
     const body =
-      level === 'HIGH'
-        ? `${creator}'s posts on "${campaign.title}" show more interactions than views, a strong sign of fake engagement. Check before approving or paying more.`
-        : `${creator}'s posts on "${campaign.title}" show engagement with no recorded views. Check before approving or paying more.`;
+      risk.level === 'HIGH'
+        ? `${creator}'s posts on "${campaign.title}" scored ${risk.score}/100 for view risk (${reasons}). Their earnings are paused while staff review it.`
+        : `${creator}'s posts on "${campaign.title}" scored ${risk.score}/100 for view risk (${reasons}). Check before approving or paying more.`;
     for (const userId of memberIds) {
       await this.notifications.notify({
         userId,
         type: 'FRAUD_RISK_ALERT',
-        title: level === 'HIGH' ? 'High fraud risk on a campaign' : 'Possible fraud on a campaign',
+        title:
+          risk.level === 'HIGH' ? 'High fraud risk on a campaign' : 'Possible fraud on a campaign',
         body,
         link: AppPaths.brandCampaign(campaignId),
       });
     }
   }
+}
+
+function describe(signals: ViewRiskSignal[]): string {
+  return signals.map((signal) => SIGNAL_TEXT[signal]).join('; ');
+}
+
+/** A reading with no post behind it (entered before tracking) keeps the old rule. */
+function legacyRisk(reading: {
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+}): ViewRisk {
+  const level = assessEngagement(reading);
+  const signal: ViewRiskSignal | null =
+    level === 'HIGH'
+      ? 'INTERACTIONS_EXCEED_VIEWS'
+      : level === 'MEDIUM'
+        ? 'INTERACTIONS_WITHOUT_VIEWS'
+        : null;
+  const score = signal ? VIEW_RISK_RULES.points[signal] : 0;
+  return { score, level: riskLevelForScore(score), signals: signal ? [signal] : [] };
 }

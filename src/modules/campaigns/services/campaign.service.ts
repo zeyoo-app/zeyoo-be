@@ -51,6 +51,9 @@ const PERK_CURRENCY = 'USD';
 /** Runs after a campaign closes; `closedByUserId` is the brand member or staff who closed it. */
 export type CampaignClosedListener = (campaign: Campaign, closedByUserId: string) => Promise<void>;
 
+/** Runs after a campaign goes live (the Open API sends campaign.published). */
+export type CampaignPublishedListener = (campaign: Campaign) => Promise<void>;
+
 /** A campaign with its perk (null for Cash campaigns). */
 export type CampaignWithPerk = Campaign & { perk: CampaignPerk | null };
 
@@ -120,6 +123,7 @@ export class PerksSubscriptionRequiredException extends HttpException {
 export class CampaignService {
   private readonly logger = new Logger(CampaignService.name);
   private readonly closedListeners: CampaignClosedListener[] = [];
+  private readonly publishedListeners: CampaignPublishedListener[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -242,6 +246,7 @@ export class CampaignService {
   async publish(campaignId: string, requesterId: string): Promise<CampaignWithPerk> {
     const campaign = await this.loadManageable(campaignId, requesterId);
     this.assertDraft(campaign);
+    await this.assertPlacesForLocalOnly(campaign);
     if (campaign.kind === 'CASH') {
       await this.assertFunded(campaign);
     } else {
@@ -251,11 +256,13 @@ export class CampaignService {
         throw new PerksSubscriptionRequiredException();
       }
     }
-    return this.prisma.campaign.update({
+    const published = await this.prisma.campaign.update({
       where: { id: campaign.id },
       data: { status: 'PUBLISHED', publishedAt: new Date(), publishRequestedAt: null },
       include: { perk: true },
     });
+    await this.tellPublished([published]);
+    return published;
   }
 
   /**
@@ -269,6 +276,7 @@ export class CampaignService {
     if (campaign.kind !== 'PERK') {
       throw new ConflictException('Only a Perk campaign is published with a subscription.');
     }
+    await this.assertPlacesForLocalOnly(campaign);
     await this.assertPerkReady(campaign);
     return this.prisma.campaign.update({
       where: { id: campaign.id },
@@ -280,10 +288,23 @@ export class CampaignService {
   /** Publishes the Perk drafts the company asked to publish, once its plan is active. */
   async publishPendingPerks(organizationId: string): Promise<number> {
     const now = new Date();
+    const pending = { organizationId, kind: 'PERK', status: 'DRAFT' } as const;
+    const requested = await this.prisma.campaign.findMany({
+      where: { ...pending, publishRequestedAt: { not: null } },
+      select: { id: true },
+    });
+    if (requested.length === 0) return 0;
+    const ids = requested.map((campaign) => campaign.id);
     const { count } = await this.prisma.campaign.updateMany({
-      where: { organizationId, kind: 'PERK', status: 'DRAFT', publishRequestedAt: { not: null } },
+      where: { ...pending, id: { in: ids }, publishRequestedAt: { not: null } },
       data: { status: 'PUBLISHED', publishedAt: now, publishRequestedAt: null },
     });
+    if (this.publishedListeners.length > 0) {
+      const published = await this.prisma.campaign.findMany({
+        where: { id: { in: ids }, status: 'PUBLISHED', publishedAt: now },
+      });
+      await this.tellPublished(published);
+    }
     return count;
   }
 
@@ -323,6 +344,24 @@ export class CampaignService {
    */
   onClosed(listener: CampaignClosedListener): void {
     this.closedListeners.push(listener);
+  }
+
+  /** Lets another module act when a campaign goes live (the Open API's webhooks). */
+  onPublished(listener: CampaignPublishedListener): void {
+    this.publishedListeners.push(listener);
+  }
+
+  // The campaign is live either way; a follow-up that fails is logged, not surfaced.
+  private async tellPublished(campaigns: Campaign[]): Promise<void> {
+    for (const campaign of campaigns) {
+      for (const listener of this.publishedListeners) {
+        try {
+          await listener(campaign);
+        } catch (error) {
+          this.logger.error(`After publishing campaign ${campaign.id}: ${String(error)}`);
+        }
+      }
+    }
   }
 
   private async closePublished(campaign: Campaign, closedByUserId: string): Promise<Campaign> {
@@ -611,6 +650,17 @@ export class CampaignService {
     if (!store) {
       throw new ConflictException(
         'Add your store address in Business Info first: creators use it to find you and redeem perks.',
+      );
+    }
+  }
+
+  /** A Local-only campaign with no place could never be joined. */
+  private async assertPlacesForLocalOnly(campaign: Campaign): Promise<void> {
+    if (!campaign.localOnly) return;
+    const places = await this.prisma.campaignPlace.count({ where: { campaignId: campaign.id } });
+    if (places === 0) {
+      throw new ConflictException(
+        'Add at least one place before publishing a Local-only campaign.',
       );
     }
   }

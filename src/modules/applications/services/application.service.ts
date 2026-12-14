@@ -11,6 +11,7 @@ import { AppPaths } from '@platform/links';
 import { CampaignService, InvitationService } from '@modules/campaigns/campaigns.public';
 import { CreatorProfileService, CreatorSummary } from '@modules/creators/creators.public';
 import { OrganizationService } from '@modules/iam/iam.public';
+import { NearbyService } from '@modules/nearby/nearby.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { ApplyToCampaignDto } from '../dto/apply.dto';
 
@@ -38,6 +39,7 @@ export class ApplicationService {
     private readonly organizations: OrganizationService,
     private readonly notifications: NotificationService,
     private readonly profiles: CreatorProfileService,
+    private readonly nearby: NearbyService,
   ) {}
 
   async apply(
@@ -49,6 +51,7 @@ export class ApplicationService {
     this.assertOpenForApplications(campaign);
     const fromInvitation = await this.resolveInvitationEligibility(campaign, creatorUserId);
     await this.assertNotAlreadyApplied(campaignId, creatorUserId);
+    await this.nearby.assertMayJoin(campaign, creatorUserId);
 
     const application = await this.prisma.application.create({
       data: {
@@ -132,6 +135,7 @@ export class ApplicationService {
       throw new BadRequestException("Accept the campaign's terms to submit.");
     }
     const fromInvitation = await this.resolveInvitationEligibility(campaign, creatorUserId);
+    await this.nearby.assertMayJoin(campaign, creatorUserId);
     await this.prisma.application.create({
       data: {
         campaignId,

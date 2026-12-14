@@ -68,6 +68,7 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   PERK_VOUCHER_EXPIRING: 'View voucher',
   PERK_VOUCHER_REDEEMED: 'View campaign',
   BILLING_PAYMENT_FAILED: 'Update card',
+  NEARBY_CAMPAIGNS: 'View campaigns',
   OUTREACH_INVITATION: 'View invitation',
   OUTREACH_FOLLOW_UP: 'View invitation',
   OUTREACH_BRAND_COUNTER: 'View offer',

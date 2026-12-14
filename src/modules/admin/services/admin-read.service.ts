@@ -67,6 +67,8 @@ export interface AdminOrganizationRow {
   memberCount: number;
   campaignCount: number;
   funded: MoneyTotal[];
+  /** Enterprise SSO switched on by staff for this organization. */
+  ssoEnabled: boolean;
 }
 
 export interface AdminCampaignRow {
@@ -294,6 +296,7 @@ export class AdminReadService {
       include: {
         memberships: { include: { user: { select: { email: true } } } },
         _count: { select: { campaigns: true } },
+        sso: { select: { enabled: true } },
       },
     });
     const funded = await this.prisma.campaignFunding.groupBy({
@@ -313,6 +316,7 @@ export class AdminReadService {
       funded: funded
         .filter((row) => row.organizationId === org.id)
         .map((row) => ({ currencyCode: row.currencyCode, amountMinor: row._sum.amount ?? 0 })),
+      ssoEnabled: org.sso?.enabled ?? false,
     }));
     return { items, total, page, pageSize };
   }
