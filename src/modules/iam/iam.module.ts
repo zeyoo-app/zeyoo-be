@@ -2,13 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { Env } from '@platform/config/env.schema';
-import { ApiKeysController } from './controllers/api-keys.controller';
 import { AuthController } from './controllers/auth.controller';
 import { MeController } from './controllers/me.controller';
 import { MembersController } from './controllers/members.controller';
 import { OrganizationsController } from './controllers/organizations.controller';
 import { StaffAuthController } from './controllers/staff-auth.controller';
-import { ApiKeyService } from './services/api-key.service';
 import { AuthService } from './services/auth.service';
 import { MembershipService } from './services/membership.service';
 import { OAuthService } from './services/oauth.service';
@@ -43,7 +41,6 @@ import { SsoSettingsService } from './sso/sso-settings.service';
     MeController,
     OrganizationsController,
     MembersController,
-    ApiKeysController,
     StaffAuthController,
     SsoAuthController,
     OrganizationSsoController,
@@ -58,7 +55,6 @@ import { SsoSettingsService } from './sso/sso-settings.service';
     ProfileService,
     OrganizationService,
     MembershipService,
-    ApiKeyService,
     StaffService,
     { provide: SsoBroker, useClass: PolisSsoBroker },
     { provide: DnsTxtResolver, useClass: NodeDnsTxtResolver },

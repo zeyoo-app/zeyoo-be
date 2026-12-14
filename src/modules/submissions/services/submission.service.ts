@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -77,9 +78,14 @@ export interface PerkSubmissionGate {
   onResubmitted(tx: Prisma.TransactionClient, submission: Submission): Promise<void>;
 }
 
+/** Runs after a creator submits content (the Open API sends submission.created). */
+export type SubmittedListener = (submission: Submission) => Promise<void>;
+
 @Injectable()
 export class SubmissionService {
+  private readonly logger = new Logger(SubmissionService.name);
   private perkGate: PerkSubmissionGate | null = null;
+  private readonly submittedListeners: SubmittedListener[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -116,7 +122,20 @@ export class SubmissionService {
       return submission;
     });
     await this.tellBrandTeam(campaignId, creatorUserId, 'submitted content to');
+    // The submission is saved either way; a follow-up that fails is logged, not surfaced.
+    for (const listener of this.submittedListeners) {
+      try {
+        await listener(created);
+      } catch (error) {
+        this.logger.error(`After submission ${created.id}: ${String(error)}`);
+      }
+    }
     return created;
+  }
+
+  /** Lets another module act on a new submission (the Open API's webhooks). */
+  onSubmitted(listener: SubmittedListener): void {
+    this.submittedListeners.push(listener);
   }
 
   /** Called once at start-up by the perks module. */

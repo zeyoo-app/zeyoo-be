@@ -1,0 +1,126 @@
+// Open API (public-api) module.
+// The /public/v1 REST API for brands: per-organization access flags set by staff,
+// per-key rate windows, idempotent POSTs, the request log, and outgoing webhooks.
+// API keys themselves are the iam ApiKey model.
+
+// Staff-controlled flags for one organization. A missing row means the defaults:
+// read scopes only, standard limits.
+model ApiAccessSettings {
+  organizationId   String   @id @db.Uuid
+  // Unlocks the write and review scopes (campaigns:write, submissions:review).
+  writeAccess      Boolean  @default(false)
+  // 600 requests a minute per key instead of 60.
+  enterpriseLimits Boolean  @default(false)
+  updatedByStaffId String?  @db.Uuid
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("api_access_settings")
+}
+
+// Requests one key made in one minute (fixed window). Rows older than an hour are purged.
+model ApiRateWindow {
+  apiKeyId    String   @db.Uuid
+  windowStart DateTime
+  count       Int      @default(0)
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@id([apiKeyId, windowStart])
+  @@index([windowStart])
+  @@map("api_rate_windows")
+}
+
+// The first response to a POST sent with an Idempotency-Key, replayed for 24 hours.
+// A row without a status is a request still in progress.
+model ApiIdempotencyKey {
+  id             String   @id @default(uuid()) @db.Uuid
+  apiKeyId       String   @db.Uuid
+  key            String
+  method         String
+  path           String
+  // SHA-256 of the request body, so the same key with a different body is refused.
+  requestHash    String
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@unique([apiKeyId, key])
+  @@index([expiresAt])
+  @@map("api_idempotency_keys")
+}
+
+// One row per Open API call made with a valid key; kept 90 days.
+model ApiRequestLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  apiKeyId       String   @db.Uuid
+  organizationId String   @db.Uuid
+  method         String
+  route          String
+  status         Int
+  durationMs     Int
+  createdAt      DateTime @default(now())
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@index([apiKeyId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
+  @@map("api_request_logs")
+}
+
+// An HTTPS URL a brand wants events posted to.
+model WebhookEndpoint {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  url            String
+  description    String?
+  // Event types sent here, e.g. campaign.published.
+  events         String[]
+  // Signing secret (whsec_...). Kept readable because every delivery is signed with it.
+  secret         String
+  disabledAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  deliveries WebhookDelivery[]
+
+  @@index([organizationId])
+  @@map("api_webhook_endpoints")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+// One event sent to one endpoint, with its retry state and last outcome.
+model WebhookDelivery {
+  id             String                @id @default(uuid()) @db.Uuid
+  endpointId     String                @db.Uuid
+  organizationId String                @db.Uuid
+  // The event id (evt_...) shared by every endpoint that receives this event.
+  eventId        String
+  eventType      String
+  payload        Json
+  status         WebhookDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  nextAttemptAt  DateTime?
+  lastAttemptAt  DateTime?
+  responseStatus Int?
+  // The start of the endpoint's reply or the network error, for the delivery log.
+  lastError      String?
+  createdAt      DateTime              @default(now())
+  completedAt    DateTime?
+
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([endpointId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("api_webhook_deliveries")
+}
