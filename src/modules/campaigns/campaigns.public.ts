@@ -13,3 +13,5 @@ export { CategoryService } from './services/category.service';
 export { InvitationService } from './services/invitation.service';
 export { createCampaignSchema, updateCampaignSchema } from './dto/campaign.dto';
 export type { CreateCampaignDto, UpdateCampaignDto } from './dto/campaign.dto';
+export { OutreachService } from './services/outreach.service';
+export type { AgreedTerms } from './services/outreach.service';
