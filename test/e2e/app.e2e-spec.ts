@@ -416,12 +416,14 @@ describe('Zeyoo API (e2e)', () => {
     });
   });
 
-  it('rejects a withdrawal above the available balance', async () => {
+  it('refuses a withdrawal from a Tier 0 (Basic) creator', async () => {
+    // No payout account or identity check yet, so withdrawals are locked whatever the
+    // balance (limits and balance checks are covered in kyc.e2e-spec.ts).
     const response = await http()
       .post('/v1/me/withdrawals')
       .set(auth(creator.token))
       .send({ amountMinor: 1000, currencyCode: 'USD' });
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(403);
   });
 
   it('serves notifications and preferences', async () => {

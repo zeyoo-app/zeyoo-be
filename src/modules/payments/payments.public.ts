@@ -8,3 +8,5 @@ export { RefundService } from './application/refund.service';
 export { EarningsSettlementService } from './application/earnings-settlement.service';
 export type { OrganizationLedgerEntryView } from './application/wallet.service';
 export type { FundingQuote } from './application/funding.service';
+export { KycService } from './application/kyc.service';
+export type { KycStatusView, AdminKycView, WithdrawalQuote } from './application/kyc.service';

@@ -95,10 +95,30 @@ export class LedgerService {
     ]);
   }
 
-  async recordWithdrawal(creatorUserId: string, amount: Money, reference: string): Promise<void> {
+  /**
+   * A paid withdrawal. The creator's balance goes down by the full amount; an instant
+   * withdrawal's fee stays with the platform as fee revenue and the rest is paid out.
+   */
+  async recordWithdrawal(
+    creatorUserId: string,
+    amount: Money,
+    reference: string,
+    fee: Money = Money.zero(amount.currencyCode),
+  ): Promise<void> {
+    const paidOut = amount.subtract(fee);
+    if (fee.isNegative() || paidOut.isNegative()) {
+      throw new Error('A withdrawal fee must be between zero and the amount.');
+    }
     await this.postBalanced('WITHDRAWAL', reference, [
       { spec: this.creatorAccount(creatorUserId, amount.currencyCode), direction: 'DEBIT', amount },
-      { spec: this.platformPayoutSource(amount.currencyCode), direction: 'CREDIT', amount },
+      {
+        spec: this.platformPayoutSource(amount.currencyCode),
+        direction: 'CREDIT',
+        amount: paidOut,
+      },
+      ...(fee.amountMinor > 0
+        ? [{ spec: this.platformFeeRevenue(fee.currencyCode), direction: 'CREDIT' as const, amount: fee }]
+        : []),
     ]);
   }
 

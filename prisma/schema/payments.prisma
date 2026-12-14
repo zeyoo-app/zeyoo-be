@@ -44,6 +44,19 @@ enum WithdrawalStatus {
   REJECTED
 }
 
+// STANDARD waits for staff approval and is free. INSTANT is paid out as soon as no hold
+// applies, for a fee; only Tier 2 (Trusted) creators can choose it.
+enum WithdrawalSpeed {
+  STANDARD
+  INSTANT
+}
+
+// The identity document a staff member checked for Tier 2.
+enum IdDocumentType {
+  NATIONAL_ID
+  PASSPORT
+}
+
 model LedgerAccount {
   id           String                 @id @default(uuid()) @db.Uuid
   ownerType    LedgerAccountOwnerType
@@ -113,9 +126,16 @@ model Withdrawal {
   currencyCode String
   status       WithdrawalStatus @default(REQUESTED)
   holdReason   String?
+  speed        WithdrawalSpeed  @default(STANDARD)
+  // Instant withdrawal fee, taken out of `amount` (minor units, same currency); the
+  // creator receives amount - feeAmount. Recorded in the ledger as platform fee revenue.
+  feeAmount    Int              @default(0)
   // Stripe Connect destination; populated once creator payout onboarding exists.
   destinationAccountId String?
   stripePayoutId       String?
+  // Which payout provider sent the money ("stripe" or "local_sar") and its reference.
+  payoutProvider   String?
+  providerPayoutId String?
   decidedByUserId String?   @db.Uuid
   decidedAt       DateTime?
   createdAt    DateTime         @default(now())
@@ -235,4 +255,28 @@ model EarningHold {
 
   @@index([creatorUserId, availableAt])
   @@map("earning_holds")
+}
+
+// What staff recorded about a creator's verification for withdrawal tiers, plus any
+// limit override. The tier itself is computed from live data (see KycService); this row
+// only holds what cannot be derived: the ID document check and staff overrides.
+model CreatorKyc {
+  id            String          @id @default(uuid()) @db.Uuid
+  creatorUserId String          @unique @db.Uuid
+  // Saudi national ID (Nafath) or passport check, recorded by staff.
+  idDocumentType            IdDocumentType?
+  idDocumentCheckedAt       DateTime?
+  idDocumentCheckedByUserId String?         @db.Uuid
+  // GCAM Mawthooq licence number, where the creator has one.
+  mawthooqLicenceNumber     String?
+  // Staff overrides, in SAR minor units (halalas). Null means the tier default applies.
+  monthlyLimitOverrideSar      Int?
+  instantDailyLimitOverrideSar Int?
+  overrideNote                 String?
+  overrideByUserId             String?  @db.Uuid
+  overrideAt                   DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("creator_kyc")
 }

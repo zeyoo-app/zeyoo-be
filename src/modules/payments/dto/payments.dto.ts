@@ -14,9 +14,33 @@ export const payoutConnectSchema = z.object({
   client: z.enum(['web', 'app']).default('web'),
 });
 
+export const withdrawalSpeedSchema = z.enum(['STANDARD', 'INSTANT']);
+
 export const requestWithdrawalSchema = z.object({
   amountMinor: z.number().int().positive(),
   currencyCode: z.string().regex(CURRENCY_PATTERN, 'Must be a 3-letter ISO currency code.'),
+  // INSTANT is paid out without waiting for staff, for a fee; Tier 2 (Trusted) only.
+  speed: withdrawalSpeedSchema.default('STANDARD'),
+});
+
+export const withdrawalQuoteSchema = z.object({
+  amountMinor: z.coerce.number().int().positive(),
+  currencyCode: z.string().regex(CURRENCY_PATTERN, 'Must be a 3-letter ISO currency code.'),
+  speed: withdrawalSpeedSchema.default('STANDARD'),
+});
+
+// Staff record that they checked a creator's Saudi national ID (Nafath) or passport.
+export const kycDocumentCheckSchema = z.object({
+  documentType: z.enum(['NATIONAL_ID', 'PASSPORT']),
+  // GCAM Mawthooq licence number, where the creator has one; null clears it.
+  mawthooqLicenceNumber: z.string().trim().max(40).nullable().optional(),
+});
+
+// Staff override of one creator's limits, in whole SAR; null restores the tier default.
+export const kycLimitOverrideSchema = z.object({
+  monthlyLimitSar: z.number().int().min(0).max(10_000_000).nullable(),
+  instantDailyLimitSar: z.number().int().min(0).max(10_000_000).nullable(),
+  note: z.string().trim().min(3).max(500),
 });
 
 export const holdWithdrawalSchema = z.object({
@@ -26,6 +50,9 @@ export const holdWithdrawalSchema = z.object({
 export class CreateFundingDto extends createZodDto(createFundingSchema) {}
 export class RequestWithdrawalDto extends createZodDto(requestWithdrawalSchema) {}
 export class HoldWithdrawalDto extends createZodDto(holdWithdrawalSchema) {}
+export class WithdrawalQuoteDto extends createZodDto(withdrawalQuoteSchema) {}
+export class KycDocumentCheckDto extends createZodDto(kycDocumentCheckSchema) {}
+export class KycLimitOverrideDto extends createZodDto(kycLimitOverrideSchema) {}
 
 export class PayoutConnectDto extends createZodDto(payoutConnectSchema) {}
 

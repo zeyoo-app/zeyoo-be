@@ -3733,6 +3733,174 @@
         ]
       }
     },
+    "/me/withdrawals/quote": {
+      "get": {
+        "operationId": "WithdrawalsController_quote",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "withdrawals"
+        ]
+      }
+    },
+    "/me/kyc": {
+      "get": {
+        "operationId": "KycController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/creators/{userId}/kyc": {
+      "get": {
+        "operationId": "KycController_adminStatus",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/creators/{userId}/kyc/document-check": {
+      "put": {
+        "operationId": "KycController_recordDocumentCheck",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycDocumentCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      },
+      "delete": {
+        "operationId": "KycController_clearDocumentCheck",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/admin/creators/{userId}/kyc/limits": {
+      "put": {
+        "operationId": "KycController_setLimitOverride",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycLimitOverrideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
     "/me/wallet": {
       "get": {
         "operationId": "WalletController_getWallet",
@@ -7210,6 +7378,14 @@
         "properties": {}
       },
       "RequestWithdrawalDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "KycDocumentCheckDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "KycLimitOverrideDto": {
         "type": "object",
         "properties": {}
       },
