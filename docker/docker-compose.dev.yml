@@ -10,6 +10,7 @@ services:
       - '5432:5432'
     volumes:
       - zeyoo_pg:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U zeyoo']
       interval: 5s
@@ -28,6 +29,32 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  # Ory Polis (formerly BoxyHQ SAML Jackson): the SAML/OIDC broker for enterprise SSO.
+  # Admin UI at http://localhost:5225 (sign in with NEXTAUTH_ADMIN_CREDENTIALS).
+  # Match the API's .env: POLIS_URL=http://localhost:5225, POLIS_API_KEY=dev-polis-api-key,
+  # POLIS_CLIENT_SECRET_VERIFIER=dev-polis-verifier, POLIS_SAML_AUDIENCE=https://saml.zeyoo.local
+  polis:
+    # Pin a tested release in production rather than latest.
+    image: boxyhq/jackson:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '5225:5225'
+    environment:
+      API_KEYS: dev-polis-api-key
+      DB_ENGINE: sql
+      DB_TYPE: postgres
+      DB_URL: postgres://zeyoo:zeyoo@postgres:5432/polis
+      EXTERNAL_URL: http://localhost:5225
+      NEXTAUTH_URL: http://localhost:5225
+      NEXTAUTH_SECRET: dev-polis-nextauth-secret
+      NEXTAUTH_ADMIN_CREDENTIALS: admin@zeyoo.local:polis-dev-password
+      CLIENT_SECRET_VERIFIER: dev-polis-verifier
+      SAML_AUDIENCE: https://saml.zeyoo.local
+      DB_ENCRYPTION_KEY: dev-polis-encryption-key-32chars
 
 volumes:
   zeyoo_pg:

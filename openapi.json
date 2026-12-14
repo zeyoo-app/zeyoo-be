@@ -736,6 +736,316 @@
         ]
       }
     },
+    "/auth/sso/discover": {
+      "post": {
+        "operationId": "SsoAuthController_discover",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoDiscoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sso/start": {
+      "post": {
+        "operationId": "SsoAuthController_start",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoStartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/sso/exchange": {
+      "post": {
+        "operationId": "SsoAuthController_exchange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoExchangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso": {
+      "get": {
+        "operationId": "OrganizationSsoController_get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      },
+      "patch": {
+        "operationId": "OrganizationSsoController_updatePolicy",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSsoPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/domains": {
+      "post": {
+        "operationId": "OrganizationSsoController_addDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSsoDomainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/domains/{domainId}/verify": {
+      "post": {
+        "operationId": "OrganizationSsoController_verifyDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domainId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/domains/{domainId}": {
+      "delete": {
+        "operationId": "OrganizationSsoController_removeDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domainId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
+    "/organizations/{organizationId}/sso/connection": {
+      "put": {
+        "operationId": "OrganizationSsoController_saveConnection",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSsoConnectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      },
+      "delete": {
+        "operationId": "OrganizationSsoController_removeConnection",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "organization-sso"
+        ]
+      }
+    },
     "/organizations/{organizationId}/campaigns": {
       "post": {
         "operationId": "OrgCampaignsController_create",
@@ -5017,6 +5327,44 @@
         ]
       }
     },
+    "/admin/organizations/{organizationId}/sso": {
+      "put": {
+        "operationId": "AdminController_setOrganizationSso",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrganizationSsoDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/campaigns": {
       "get": {
         "operationId": "AdminController_listCampaigns",
@@ -5933,6 +6281,30 @@
         "type": "object",
         "properties": {}
       },
+      "SsoDiscoverDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SsoStartDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SsoExchangeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateSsoPolicyDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "AddSsoDomainDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SaveSsoConnectionDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateCampaignDto": {
         "type": "object",
         "properties": {}
@@ -6177,6 +6549,10 @@
         "properties": {}
       },
       "DisputeDecisionDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetOrganizationSsoDto": {
         "type": "object",
         "properties": {}
       },

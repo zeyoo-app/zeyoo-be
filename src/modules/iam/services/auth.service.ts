@@ -6,6 +6,7 @@ import { TooManyRequestsException } from '@platform/http/too-many-requests.excep
 import { Mailer } from '@platform/mail';
 import { SmsSender } from '@platform/sms';
 import { accountNotFound } from '../auth-errors';
+import { SsoPolicy } from '../sso/sso-policy.service';
 import { PasswordService } from './password.service';
 import { AuthTokens, TokenService } from './token.service';
 import { UserService } from './user.service';
@@ -58,6 +59,7 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly mailer: Mailer,
     private readonly sms: SmsSender,
+    private readonly ssoPolicy: SsoPolicy,
   ) {}
 
   refresh(refreshToken: string): Promise<AuthTokens> {
@@ -79,6 +81,8 @@ export class AuthService {
     if (intent === 'sign_in' && !(await this.users.findByEmail(email))) {
       throw accountNotFound('email');
     }
+    // A company that enforces SSO blocks codes for its people (owners keep this fallback).
+    await this.ssoPolicy.assertMaySignInWithoutSso({ email, method: 'EMAIL_CODE' });
     const code = await this.issueCode('email', email);
     await this.mailer.sendSignInCode(email, code);
   }
@@ -92,6 +96,12 @@ export class AuthService {
     await this.consumeCode('email', email, code);
 
     const existing = await this.users.findByEmail(email);
+    await this.ssoPolicy.assertMaySignInWithoutSso({
+      email,
+      method: 'EMAIL_CODE',
+      user: existing,
+      newUserType: userType,
+    });
     if (existing) {
       if (existing.status === 'SUSPENDED') {
         throw new ForbiddenException('This account is suspended.');
@@ -129,6 +139,11 @@ export class AuthService {
 
     const existing = await this.users.findByPhone(phone);
     if (existing) {
+      await this.ssoPolicy.assertMaySignInWithoutSso({
+        email: existing.email,
+        method: 'PHONE_CODE',
+        user: existing,
+      });
       if (existing.status === 'SUSPENDED') {
         throw new ForbiddenException('This account is suspended.');
       }

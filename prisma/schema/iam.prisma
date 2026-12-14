@@ -45,6 +45,7 @@ model User {
   refreshTokens   RefreshToken[]
   oauthIdentities OAuthIdentity[]
   memberships     Membership[]
+  ssoIdentities   SsoIdentity[]
 
   @@map("iam_users")
 }
@@ -137,6 +138,9 @@ model Organization {
   memberships Membership[]
   apiKeys     ApiKey[]
   campaigns   Campaign[]
+  sso         OrganizationSso?
+  ssoDomains  SsoDomain[]
+  ssoLogins   SsoLogin[]
 
   @@map("iam_organizations")
 }
@@ -250,4 +254,115 @@ model StaffRefreshToken {
 
   @@index([staffId])
   @@map("iam_staff_refresh_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Enterprise single sign-on (brand organizations only). SAML and OIDC are handled
+// by Ory Polis, a separate service; Zeyoo stores which organization owns which
+// domain, the connection summary, the policy, and the people it has signed in.
+// ---------------------------------------------------------------------------
+
+enum SsoProtocol {
+  SAML
+  OIDC
+}
+
+// Which guided setup the owner followed; only changes the copy shown to them.
+enum SsoProviderKind {
+  ENTRA_ID
+  GOOGLE_WORKSPACE
+  OKTA
+  OTHER
+}
+
+// One row per organization, created the first time staff turn SSO on for it.
+model OrganizationSso {
+  organizationId  String           @id @db.Uuid
+  // Set by Zeyoo staff from the back office: SSO is a paid feature, off by default.
+  enabled         Boolean          @default(false)
+  // Once on, people on a verified domain can only sign in through SSO (owners keep
+  // an email-code fallback so a broken provider cannot lock the company out).
+  enforced        Boolean          @default(false)
+  // The role a person gets when their first SSO sign-in joins them to the organization.
+  defaultRole     OrgRole          @default(MEMBER)
+  protocol        SsoProtocol?
+  providerKind    SsoProviderKind?
+  // Summary of what the owner configured; the secrets themselves live in Polis.
+  samlMetadataUrl String?
+  oidcIssuer      String?
+  oidcClientId    String?
+  // The Polis connection's client id, so it can be replaced or removed.
+  brokerClientId  String?
+  connectedAt     DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("iam_organization_sso")
+}
+
+// A domain an organization claims for SSO, proven with a DNS TXT record
+// `zeyoo-verification=<token>`. Several organizations may claim a domain while it
+// is pending, but only one can hold it verified (checked when verifying).
+model SsoDomain {
+  id                String    @id @default(uuid()) @db.Uuid
+  organizationId    String    @db.Uuid
+  // Lower-case, no scheme or trailing dot, e.g. acme.com.
+  domain            String
+  verificationToken String
+  verifiedAt        DateTime?
+  lastCheckedAt     DateTime?
+  createdAt         DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, domain])
+  @@index([domain])
+  @@map("iam_sso_domains")
+}
+
+// The person's stable id at their company's provider, per organization.
+model SsoIdentity {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  organizationId String   @db.Uuid
+  subject        String
+  createdAt      DateTime @default(now())
+  lastSignInAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, subject])
+  @@index([userId])
+  @@map("iam_sso_identities")
+}
+
+// One SSO sign-in attempt: started by a client, completed by the provider coming
+// back to the API, then handed to the client as a single-use code. Only hashes of
+// the state and hand-off code are stored.
+model SsoLogin {
+  id                  String    @id @default(uuid()) @db.Uuid
+  organizationId      String    @db.Uuid
+  stateHash           String    @unique
+  // PKCE between the API and Polis.
+  brokerCodeVerifier  String
+  // PKCE between the client and the API: the hand-off code is useless without it,
+  // so an app that intercepts the deep link cannot spend it.
+  clientCodeChallenge String
+  // Where the client wants to land (web page or app deep link), from an allow-list.
+  clientRedirectUri   String
+  email               String
+  handoffCodeHash     String?   @unique
+  userId              String?   @db.Uuid
+  isNewUser           Boolean   @default(false)
+  expiresAt           DateTime
+  completedAt         DateTime?
+  consumedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("iam_sso_logins")
 }
