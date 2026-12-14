@@ -20,6 +20,7 @@ interface Setup {
   pausedCreators?: string[];
   riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
   delayDays?: number;
+  agreedTerms?: Record<string, { rewardAmount: number | null; postCount: number }>;
 }
 
 function build({
@@ -31,6 +32,7 @@ function build({
   pausedCreators = [],
   riskLevel = 'LOW',
   delayDays = 0,
+  agreedTerms = {},
 }: Setup = {}): {
   service: EarningsSettlementService;
   ledger: { recordEarning: jest.Mock };
@@ -82,11 +84,69 @@ function build({
     } as never,
     { creatorRiskLevel: jest.fn().mockResolvedValue(riskLevel) } as never,
     { riskDelayDays: jest.fn().mockResolvedValue(delayDays) } as never,
+    {
+      agreedTermsByCreator: jest.fn().mockResolvedValue(new Map(Object.entries(agreedTerms))),
+      agreedTermsFor: jest
+        .fn()
+        .mockImplementation(
+          async (_campaignId: string, creatorUserId: string) => agreedTerms[creatorUserId] ?? null,
+        ),
+    } as never,
   );
   return { service, ledger, earnings, holds: prisma.earningHold.create, notify };
 }
 
 describe('EarningsSettlementService', () => {
+  describe('with terms agreed through outreach', () => {
+    it("pays a creator's agreed per-view rate instead of the standard reward", async () => {
+      const { service, ledger } = build({
+        views: { 'creator-1': 20_000, 'creator-2': 20_000 },
+        approvedCreators: ['creator-1', 'creator-2'],
+        agreedTerms: { 'creator-1': { rewardAmount: 300, postCount: 1 } },
+      });
+      const summary = await service.settleCampaign('campaign-1', 'brand-user');
+      // 20,000 views × 300 per 1,000 = 6,000 at the agreed rate; 10,000 at the standard one.
+      expect(summary.creators).toEqual([
+        expect.objectContaining({ creatorUserId: 'creator-1', creditedNowMinor: 6_000 }),
+        expect.objectContaining({ creatorUserId: 'creator-2', creditedNowMinor: 10_000 }),
+      ]);
+      expect(ledger.recordEarning).toHaveBeenCalledTimes(2);
+    });
+
+    it('pays a fixed reward once per agreed post, within the per-creator cap', async () => {
+      const { service } = build({
+        campaign: {
+          rewardType: 'FIXED_PER_ITEM',
+          rewardAmount: 5_000,
+          maxRewardPerCreatorAmount: 12_000,
+        },
+        agreedTerms: { 'creator-1': { rewardAmount: 4_000, postCount: 4 } },
+      });
+      const summary = await service.settleCampaign('campaign-1', 'brand-user');
+      // 4 posts × 4,000 = 16,000, held to the 12,000 cap.
+      expect(summary.creators[0].creditedNowMinor).toBe(12_000);
+    });
+
+    it('still draws agreed earnings from the funded budget', async () => {
+      const { service } = build({
+        campaign: { rewardType: 'FIXED_PER_ITEM', rewardAmount: 5_000 },
+        fundedMinor: 7_000,
+        agreedTerms: { 'creator-1': { rewardAmount: 5_000, postCount: 3 } },
+      });
+      const summary = await service.settleCampaign('campaign-1', 'brand-user');
+      expect(summary.creators[0].creditedNowMinor).toBe(7_000);
+      expect(summary.budgetRemainingMinor).toBe(0);
+    });
+
+    it('quotes the agreed rate', async () => {
+      const { service } = build({
+        agreedTerms: { 'creator-1': { rewardAmount: 300, postCount: 1 } },
+      });
+      const quote = await service.quote(CAMPAIGN as never, 'creator-1', 10_000);
+      expect(quote).toMatchObject({ rewardMinor: 300, entitledMinor: 3_000 });
+    });
+  });
+
   it("makes a low-risk creator's earnings available at once", async () => {
     const { service, holds } = build({ views: { 'creator-1': 20_000 } });
     await service.settleCampaign('campaign-1', 'brand-user');
@@ -263,6 +323,10 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       { pausedCampaignIds: jest.fn().mockResolvedValue(new Set(['campaign-1'])) } as never,
       {} as never,
       {} as never,
+      {
+        agreedTermsByCreator: jest.fn().mockResolvedValue(new Map()),
+        agreedTermsFor: jest.fn().mockResolvedValue(null),
+      } as never,
     );
 
     const earnings = await service.getCreatorEarnings('creator-1');
@@ -302,6 +366,10 @@ describe('EarningsSettlementService.getCreatorEarnings', () => {
       {} as never,
       {} as never,
       {} as never,
+      {
+        agreedTermsByCreator: jest.fn().mockResolvedValue(new Map()),
+        agreedTermsFor: jest.fn().mockResolvedValue(null),
+      } as never,
     );
 
     await expect(service.getCreatorEarnings('creator-1')).resolves.toEqual([]);

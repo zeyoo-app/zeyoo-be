@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Campaign, RiskLevel } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
-import { CampaignService } from '@modules/campaigns/campaigns.public';
+import { AgreedTerms, CampaignService, OutreachService } from '@modules/campaigns/campaigns.public';
 import { PlatformSettingsService } from '@modules/entitlements/entitlements.public';
 import { assessEngagement, FraudService, RiskMonitorService } from '@modules/fraud/fraud.public';
 import { OrganizationService } from '@modules/iam/iam.public';
@@ -124,6 +124,7 @@ export class EarningsSettlementService {
     private readonly fraud: FraudService,
     private readonly risk: RiskMonitorService,
     private readonly settings: PlatformSettingsService,
+    private readonly outreach: OutreachService,
   ) {}
 
   async settleCampaign(campaignId: string, requesterId: string): Promise<SettlementSummary> {
@@ -198,14 +199,15 @@ export class EarningsSettlementService {
    * it. Callers check access to the campaign first.
    */
   async quote(campaign: Campaign, creatorUserId: string, views: number): Promise<PayoutQuote> {
-    const [spendableMinor, accruedByCreator, pausedCreatorIds] = await Promise.all([
+    const [spendableMinor, accruedByCreator, pausedCreatorIds, terms] = await Promise.all([
       this.spendableMinor(campaign),
       this.accruedByCreator(campaign.id),
       this.fraud.pausedCreatorIds(campaign.id),
+      this.outreach.agreedTermsFor(campaign.id, creatorUserId),
     ]);
     const budgetRemainingMinor = Math.max(0, spendableMinor - sum(accruedByCreator.values()));
     const alreadyPaidMinor = accruedByCreator.get(creatorUserId) ?? 0;
-    const entitledMinor = this.entitledMinor(campaign, views);
+    const entitledMinor = this.entitledMinor(campaign, views, terms);
     const owedMinor = Math.max(0, entitledMinor - alreadyPaidMinor);
     const paused = pausedCreatorIds.has(creatorUserId);
     const payNowMinor = paused ? 0 : Math.min(owedMinor, budgetRemainingMinor);
@@ -213,11 +215,12 @@ export class EarningsSettlementService {
     const uncappedMinor = this.entitledMinor(
       { ...campaign, maxRewardPerCreatorAmount: null },
       views,
+      terms,
     );
     return {
       currencyCode: campaign.currencyCode,
       rewardType: cashTermsOf(campaign).rewardType,
-      rewardMinor: cashTermsOf(campaign).rewardAmount,
+      rewardMinor: terms?.rewardAmount ?? cashTermsOf(campaign).rewardAmount,
       views,
       entitledMinor,
       alreadyPaidMinor,
@@ -253,15 +256,22 @@ export class EarningsSettlementService {
 
   private async settle(campaign: Campaign, onlyCreatorId?: string): Promise<SettlementSummary> {
     const campaignId = campaign.id;
-    const [approvedIds, viewsByCreator, spendableMinor, accruedByCreator, pausedCreatorIds] =
-      await Promise.all([
-        this.submissions.approvedCreatorIds(campaignId),
-        // Paid on counted views, never raw: paid views and repeat viewers are left out.
-        this.metrics.latestCountedViewsByCreator(campaignId),
-        this.spendableMinor(campaign),
-        this.accruedByCreator(campaignId),
-        this.fraud.pausedCreatorIds(campaignId),
-      ]);
+    const [
+      approvedIds,
+      viewsByCreator,
+      spendableMinor,
+      accruedByCreator,
+      pausedCreatorIds,
+      termsByCreator,
+    ] = await Promise.all([
+      this.submissions.approvedCreatorIds(campaignId),
+      // Paid on counted views, never raw: paid views and repeat viewers are left out.
+      this.metrics.latestCountedViewsByCreator(campaignId),
+      this.spendableMinor(campaign),
+      this.accruedByCreator(campaignId),
+      this.fraud.pausedCreatorIds(campaignId),
+      this.outreach.agreedTermsByCreator(campaignId),
+    ]);
 
     const creatorIds = onlyCreatorId
       ? approvedIds.filter((id) => id === onlyCreatorId)
@@ -272,7 +282,11 @@ export class EarningsSettlementService {
     for (const creatorUserId of creatorIds) {
       const views = viewsByCreator.get(creatorUserId) ?? 0;
       const alreadyAccrued = accruedByCreator.get(creatorUserId) ?? 0;
-      const entitledMinor = this.entitledMinor(campaign, views);
+      const entitledMinor = this.entitledMinor(
+        campaign,
+        views,
+        termsByCreator.get(creatorUserId) ?? null,
+      );
       const paused = pausedCreatorIds.has(creatorUserId);
       const creditMinor = paused
         ? 0
@@ -350,13 +364,23 @@ export class EarningsSettlementService {
     });
   }
 
-  private entitledMinor(campaign: Campaign, views: number): number {
+  /**
+   * What `views` earn one creator: at their agreed terms when they negotiated some
+   * (outreach), else the campaign's standard reward. The per-creator cap still applies,
+   * and the caller still limits it to the budget.
+   */
+  private entitledMinor(
+    campaign: Campaign,
+    views: number,
+    agreed: AgreedTerms | null = null,
+  ): number {
     const { currencyCode } = campaign;
     const maxPerCreator = campaign.maxRewardPerCreatorAmount;
     const terms = cashTermsOf(campaign);
     return calculateCreatorEntitlement({
       rewardType: terms.rewardType,
-      reward: Money.of(terms.rewardAmount, currencyCode),
+      reward: Money.of(agreed?.rewardAmount ?? terms.rewardAmount, currencyCode),
+      postCount: agreed?.postCount ?? 1,
       views,
       maxPerCreator: maxPerCreator === null ? null : Money.of(maxPerCreator, currencyCode),
     }).amountMinor;
