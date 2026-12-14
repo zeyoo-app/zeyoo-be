@@ -53,13 +53,15 @@ export class PlunkMailer extends Mailer {
     action?: EmailAction,
   ): Promise<void> {
     const base = this.appWebUrl();
+    // A blank line in the body starts a new paragraph (e.g. an opt-out footer).
+    const paragraphs = body.split(/\n{2,}/);
     await this.send({
       to,
       subject,
       body: renderEmail(base, {
-        preheader: body,
+        preheader: paragraphs[0],
         title: subject,
-        paragraphs: [body],
+        paragraphs,
         action,
         footnote: 'You are receiving this because of activity on your Zeyoo account.',
         preferencesUrl: `${base.replace(/\/$/, '')}/settings/notifications`,

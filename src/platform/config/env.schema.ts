@@ -29,6 +29,13 @@ export const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
 
+  // Outreach negotiation (spec §9): whether a creator's agreed rate may be higher than
+  // the campaign's standard reward. Undecided by the Client, so off by default.
+  OUTREACH_ALLOW_RATE_ABOVE_STANDARD: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+
   APP_WEB_URL: z.string().url().default('http://localhost:3000'),
   // Extra browser origins allowed to call the API (comma-separated, e.g. the www
   // and apex web domains). APP_WEB_URL is always allowed.

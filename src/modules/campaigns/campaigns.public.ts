@@ -8,3 +8,5 @@ export type {
 } from './services/campaign.service';
 export { CategoryService } from './services/category.service';
 export { InvitationService } from './services/invitation.service';
+export { OutreachService } from './services/outreach.service';
+export type { AgreedTerms } from './services/outreach.service';
