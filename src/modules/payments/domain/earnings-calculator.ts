@@ -35,6 +35,11 @@ export interface CreatorEntitlementInput {
   views: number;
   /** The most one creator may earn from the campaign; null means no limit. */
   maxPerCreator: Money | null;
+  /**
+   * Posts in the creator's agreed terms (outreach negotiation); a FIXED_PER_ITEM reward
+   * is paid once per agreed post. Defaults to 1, the standard terms.
+   */
+  postCount?: number;
 }
 
 /**
@@ -50,9 +55,9 @@ export function calculateCreatorEntitlement(input: CreatorEntitlementInput): Mon
   return input.maxPerCreator ? Money.min(gross, input.maxPerCreator) : gross;
 }
 
-function grossMinor({ rewardType, reward, views }: CreatorEntitlementInput): number {
+function grossMinor({ rewardType, reward, views, postCount = 1 }: CreatorEntitlementInput): number {
   if (rewardType === 'FIXED_PER_ITEM') {
-    return reward.amountMinor;
+    return reward.amountMinor * postCount;
   }
   // BigInt keeps rate × views exact for very large view counts.
   return Number((BigInt(reward.amountMinor) * BigInt(views)) / VIEWS_PER_REWARD_UNIT);

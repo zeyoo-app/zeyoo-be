@@ -27,6 +27,9 @@ const CATEGORY_BY_TYPE: Record<string, keyof CategoryPreferences> = {
   PERK_VOUCHER_ISSUED: 'perkUpdates',
   PERK_VOUCHER_EXPIRING: 'perkUpdates',
   PERK_VOUCHER_REDEEMED: 'perkUpdates',
+  OUTREACH_INVITATION: 'campaignInvites',
+  OUTREACH_FOLLOW_UP: 'campaignInvites',
+  OUTREACH_BRAND_COUNTER: 'campaignInvites',
 };
 
 type CategoryPreferences = Pick<
@@ -65,6 +68,13 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   PERK_VOUCHER_EXPIRING: 'View voucher',
   PERK_VOUCHER_REDEEMED: 'View campaign',
   BILLING_PAYMENT_FAILED: 'Update card',
+  OUTREACH_INVITATION: 'View invitation',
+  OUTREACH_FOLLOW_UP: 'View invitation',
+  OUTREACH_BRAND_COUNTER: 'View offer',
+  OUTREACH_COUNTER_OFFER: 'Review offer',
+  OUTREACH_OFFER_ACCEPTED: 'Open campaign',
+  OUTREACH_OFFER_DECLINED: 'View offer',
+  OUTREACH_OFFER_EXPIRED: 'View offer',
 };
 const DEFAULT_ACTION_LABEL = 'Open Zeyoo';
 
@@ -75,6 +85,15 @@ export interface NewNotification {
   body: string;
   /** Path of the page it is about (see AppPaths); opened on tap in every channel. */
   link?: string;
+}
+
+export interface NotifyOptions {
+  /** False holds the push (e.g. quiet hours); in-app and email still go out. */
+  push?: boolean;
+  /** A line added under the body in the email only, e.g. how to opt out. */
+  emailFooter?: string;
+  /** The email button's label, in the recipient's language. */
+  actionLabel?: string;
 }
 
 @Injectable()
@@ -92,7 +111,7 @@ export class NotificationService {
   // failed notification is logged, never allowed to undo or fail that action. Besides
   // the in-app entry it pushes to the user's devices unless they turned push off, and
   // emails them unless they turned email off.
-  async notify(notification: NewNotification): Promise<void> {
+  async notify(notification: NewNotification, options: NotifyOptions = {}): Promise<void> {
     try {
       const preferences = await this.prisma.notificationPreference.findUnique({
         where: { userId: notification.userId },
@@ -101,11 +120,11 @@ export class NotificationService {
         return;
       }
       await this.create(notification);
-      if (preferences?.pushEnabled !== false) {
+      if (preferences?.pushEnabled !== false && options.push !== false) {
         await this.pushToDevices(notification);
       }
       if (preferences?.emailEnabled !== false) {
-        await this.emailUser(notification);
+        await this.emailUser(notification, options);
       }
     } catch (error) {
       this.logger.warn(`Could not notify user ${notification.userId}: ${String(error)}`);
@@ -182,7 +201,10 @@ export class NotificationService {
   }
 
   // Email is its own try so a mail outage never costs the push or the in-app entry.
-  private async emailUser(notification: NewNotification): Promise<void> {
+  private async emailUser(
+    notification: NewNotification,
+    options: NotifyOptions = {},
+  ): Promise<void> {
     try {
       const user = await this.prisma.user.findUnique({
         where: { id: notification.userId },
@@ -190,8 +212,12 @@ export class NotificationService {
       });
       if (user?.email) {
         const link = notification.link ?? '/notifications';
-        await this.mailer.sendNotification(user.email, notification.title, notification.body, {
-          label: ACTION_LABEL_BY_TYPE[notification.type] ?? DEFAULT_ACTION_LABEL,
+        const body = options.emailFooter
+          ? `${notification.body}\n\n${options.emailFooter}`
+          : notification.body;
+        await this.mailer.sendNotification(user.email, notification.title, body, {
+          label:
+            options.actionLabel ?? ACTION_LABEL_BY_TYPE[notification.type] ?? DEFAULT_ACTION_LABEL,
           url: appUrl(this.config.get('APP_WEB_URL', { infer: true }), link),
         });
       }
