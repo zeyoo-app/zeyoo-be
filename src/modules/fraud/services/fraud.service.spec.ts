@@ -122,3 +122,33 @@ describe('FraudService.assertCreatorOf', () => {
     );
   });
 });
+
+describe('FraudService.openAutomaticCase', () => {
+  it('opens a HIGH case with no human author and tells the creator earnings are paused', async () => {
+    const { service, create, notify } = build();
+
+    await service.openAutomaticCase('campaign-1', 'creator-1', 'score 80 (SPIKE, NO_WATCHING)');
+
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        campaignId: 'campaign-1',
+        creatorUserId: 'creator-1',
+        level: 'HIGH',
+        note: 'score 80 (SPIKE, NO_WATCHING)',
+        createdByUserId: null,
+      },
+    });
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'creator-1', type: 'FRAUD_FLAGGED' }),
+    );
+  });
+
+  it('does nothing while a case is already open', async () => {
+    const { service, create, notify } = build({ openCase: true });
+
+    await expect(service.openAutomaticCase('campaign-1', 'creator-1', 'x')).resolves.toBeNull();
+
+    expect(create).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+});

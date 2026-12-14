@@ -1,5 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { MetricSnapshot, MetricSource, SocialPlatform } from '@prisma/client';
+import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  CampaignContentType,
+  MetricSnapshot,
+  MetricSource,
+  Prisma,
+  SocialPlatform,
+  TrackedPost,
+  ViewExclusionReason,
+} from '@prisma/client';
+import { countViews } from '../domain/counted-views';
+import { freezeAt, isDueToFreeze, nextReadAt } from '../domain/read-cadence';
 import { UnifiedPostMetrics } from '../domain/unified-metrics';
 import { PrismaService } from '@platform/database/prisma.service';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
@@ -13,6 +23,42 @@ export interface EngagementReading {
   shares: number;
 }
 
+/** One read of a post with the signals the risk rules use, oldest first in a history. */
+export interface PostReadingRecord {
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  capturedAt: Date;
+  avgWatchSeconds: number | null;
+  viewsByCountry: Record<string, number> | null;
+}
+
+/** One post's raw and counted views, and why the difference was left out. */
+export interface PostCountedViews {
+  submissionId: string | null;
+  platform: SocialPlatform;
+  views: number;
+  countedViews: number;
+  exclusions: { reason: ViewExclusionReason; views: number }[];
+  source: MetricSource;
+  capturedAt: Date;
+  /** When counted views stop changing; earnings on this post are final from then. */
+  freezesAt: Date | null;
+  frozenAt: Date | null;
+  nextReadAt: Date | null;
+}
+
+/** Where a creator's posts on one campaign stand: raw and counted totals, and finality. */
+export interface CampaignViewTotals {
+  views: number;
+  countedViews: number;
+  /** Every tracked post's counted views are frozen, so earnings are final. */
+  final: boolean;
+  /** The latest date any of the posts freezes; null when none is tracked yet. */
+  finalAt: Date | null;
+}
+
 export interface SnapshotReading {
   campaignId: string;
   creatorUserId: string;
@@ -23,7 +69,7 @@ export interface SnapshotReading {
 }
 
 @Injectable()
-export class MetricService {
+export class MetricService implements OnModuleInit {
   private readonly logger = new Logger(MetricService.name);
   private readonly recordedListeners: ((snapshot: MetricSnapshot) => Promise<void>)[] = [];
 
@@ -32,6 +78,11 @@ export class MetricService {
     private readonly campaigns: CampaignService,
     private readonly organizations: OrganizationService,
   ) {}
+
+  onModuleInit(): void {
+    // Counted views freeze when a campaign closes, so its earnings become final.
+    this.campaigns.onClosed((campaign) => this.freezeCampaign(campaign.id));
+  }
 
   // Stands in for the scheduled social-platform poller: records one metric
   // snapshot for a creator on a campaign. Restricted to the campaign's org.
@@ -42,13 +93,19 @@ export class MetricService {
   ): Promise<MetricSnapshot> {
     const campaign = await this.campaigns.requireCampaign(campaignId);
     await this.organizations.assertMember(campaign.organizationId, requesterId);
-    return this.prisma.metricSnapshot.create({ data: { campaignId, ...dto } });
+    assertManualEntryAllowed(campaign.contentType);
+    // A typed-in count carries no signals to filter on, so all of it counts.
+    return this.prisma.metricSnapshot.create({
+      data: { campaignId, ...dto, countedViews: dto.views },
+    });
   }
 
-  // Records one reading of a submission's post. Counts a platform does not report
-  // are stored as 0, matching the snapshot columns.
+  // Records one reading of a submission's post, with its counted views and the reason
+  // for every excluded view. Counts a platform does not report are stored as 0, matching
+  // the snapshot columns; signals it does not report stay null.
   async recordSnapshot(reading: SnapshotReading): Promise<MetricSnapshot> {
     const { metrics } = reading;
+    const { countedViews, exclusions } = countViews(metrics);
     const snapshot = await this.prisma.metricSnapshot.create({
       data: {
         campaignId: reading.campaignId,
@@ -61,8 +118,15 @@ export class MetricService {
         comments: metrics.comments ?? 0,
         shares: metrics.shares ?? 0,
         capturedAt: metrics.capturedAt,
+        reach: metrics.reach ?? null,
+        paidViews: metrics.paidViews ?? null,
+        avgWatchSeconds: metrics.avgWatchSeconds ?? null,
+        viewsByCountry: metrics.viewsByCountry ?? Prisma.DbNull,
+        countedViews,
+        exclusions: { create: exclusions },
       },
     });
+    await this.trackRead(reading, metrics.publishedAt ?? null);
     // The reading is stored either way; a follow-up that fails is logged, not surfaced.
     for (const listener of this.recordedListeners) {
       try {
@@ -72,6 +136,138 @@ export class MetricService {
       }
     }
     return snapshot;
+  }
+
+  /** Moves the post's read schedule on from this read, starting it on the first one. */
+  private async trackRead(reading: SnapshotReading, publishedAt: Date | null): Promise<void> {
+    const readAt = reading.metrics.capturedAt;
+    const key = { submissionId: reading.submissionId, platform: reading.platform };
+    const existing = await this.prisma.trackedPost.findUnique({
+      where: { submissionId_platform: key },
+    });
+    // The platform's publish time wins; otherwise the first read stands in for it.
+    const postedAt = publishedAt ?? existing?.postedAt ?? readAt;
+    await this.prisma.trackedPost.upsert({
+      where: { submissionId_platform: key },
+      create: {
+        ...key,
+        campaignId: reading.campaignId,
+        creatorUserId: reading.creatorUserId,
+        postedAt,
+        lastReadAt: readAt,
+        nextReadAt: nextReadAt(postedAt, readAt),
+      },
+      update: { postedAt, lastReadAt: readAt, nextReadAt: nextReadAt(postedAt, readAt) },
+    });
+  }
+
+  /** Whether the post's counted views are frozen, so no further reads are recorded. */
+  async isFrozen(submissionId: string, platform: SocialPlatform): Promise<boolean> {
+    const tracked = await this.prisma.trackedPost.findUnique({
+      where: { submissionId_platform: { submissionId, platform } },
+      select: { frozenAt: true },
+    });
+    return Boolean(tracked?.frozenAt);
+  }
+
+  /** Refuses a reading for a post whose counted views are frozen. */
+  async assertNotFrozen(submissionId: string, platform: SocialPlatform): Promise<void> {
+    if (await this.isFrozen(submissionId, platform)) {
+      throw new ConflictException(
+        'Views on this post are final: they froze 30 days after posting or when the campaign closed.',
+      );
+    }
+  }
+
+  /**
+   * Whether the scheduled pass should read the post now: never read yet, or its next
+   * read is due. Frozen posts are never due.
+   */
+  async isDue(submissionId: string, platform: SocialPlatform, now: Date): Promise<boolean> {
+    const tracked = await this.prisma.trackedPost.findUnique({
+      where: { submissionId_platform: { submissionId, platform } },
+      select: { frozenAt: true, nextReadAt: true },
+    });
+    if (!tracked) return true;
+    return !tracked.frozenAt && tracked.nextReadAt.getTime() <= now.getTime();
+  }
+
+  /** Freezes every post that reached 30 days since posting. Returns how many froze. */
+  async freezeDuePosts(now: Date): Promise<number> {
+    const open = await this.prisma.trackedPost.findMany({
+      where: { frozenAt: null },
+      select: { submissionId: true, platform: true, postedAt: true },
+    });
+    const due = open.filter((post) => isDueToFreeze(post.postedAt, now));
+    for (const post of due) {
+      await this.prisma.trackedPost.update({
+        where: {
+          submissionId_platform: { submissionId: post.submissionId, platform: post.platform },
+        },
+        data: { frozenAt: now },
+      });
+    }
+    return due.length;
+  }
+
+  /** Freezes every post on a campaign, when it closes. */
+  async freezeCampaign(campaignId: string, now = new Date()): Promise<void> {
+    await this.prisma.trackedPost.updateMany({
+      where: { campaignId, frozenAt: null },
+      data: { frozenAt: now },
+    });
+  }
+
+  /** Every read of one post, oldest first, for the risk rules. */
+  async readingsForPost(
+    submissionId: string,
+    platform: SocialPlatform,
+  ): Promise<PostReadingRecord[]> {
+    const snapshots = await this.prisma.metricSnapshot.findMany({
+      where: { submissionId, platform },
+      orderBy: { capturedAt: 'asc' },
+    });
+    return snapshots.map((snapshot) => ({
+      views: snapshot.views,
+      likes: snapshot.likes,
+      comments: snapshot.comments,
+      shares: snapshot.shares,
+      capturedAt: snapshot.capturedAt,
+      avgWatchSeconds: snapshot.avgWatchSeconds,
+      viewsByCountry: asCountryShares(snapshot.viewsByCountry),
+    }));
+  }
+
+  /** One creator's posts on a campaign: raw vs counted views and the reasons, latest read each. */
+  async countedViewsForCreator(
+    campaignId: string,
+    creatorUserId: string,
+  ): Promise<PostCountedViews[]> {
+    const [latest, tracked] = await Promise.all([
+      this.prisma.metricSnapshot.findMany({
+        where: { campaignId, creatorUserId },
+        orderBy: { capturedAt: 'desc' },
+        distinct: ['platform'],
+        include: { exclusions: true },
+      }),
+      this.prisma.trackedPost.findMany({ where: { campaignId, creatorUserId } }),
+    ]);
+    const trackedByPlatform = new Map(tracked.map((post) => [post.platform, post]));
+    return latest.map((snapshot) => {
+      const post = trackedByPlatform.get(snapshot.platform);
+      return {
+        submissionId: snapshot.submissionId,
+        platform: snapshot.platform,
+        views: snapshot.views,
+        countedViews: countedOf(snapshot),
+        exclusions: snapshot.exclusions.map(({ reason, views }) => ({ reason, views })),
+        source: snapshot.source,
+        capturedAt: snapshot.capturedAt,
+        freezesAt: post ? freezeAt(post.postedAt) : null,
+        frozenAt: post?.frozenAt ?? null,
+        nextReadAt: post && !post.frozenAt ? post.nextReadAt : null,
+      };
+    });
   }
 
   /**
@@ -164,4 +360,87 @@ export class MetricService {
     const viewsByCreator = await this.latestViewsByCreator(campaignId);
     return [...viewsByCreator.values()].reduce((total, views) => total + views, 0);
   }
+
+  // The payable side of latestViewsByCreator: each creator's counted views per platform.
+  async latestCountedViewsByCreator(campaignId: string): Promise<Map<string, number>> {
+    const latestPerPlatform = await this.prisma.metricSnapshot.findMany({
+      where: { campaignId },
+      orderBy: { capturedAt: 'desc' },
+      distinct: ['creatorUserId', 'platform'],
+      select: { creatorUserId: true, views: true, countedViews: true },
+    });
+    const counted = new Map<string, number>();
+    for (const snapshot of latestPerPlatform) {
+      counted.set(
+        snapshot.creatorUserId,
+        (counted.get(snapshot.creatorUserId) ?? 0) + countedOf(snapshot),
+      );
+    }
+    return counted;
+  }
+
+  /** Raw and counted views per campaign for one creator, and whether each is final. */
+  async viewTotalsByCampaignForCreator(
+    creatorUserId: string,
+  ): Promise<Map<string, CampaignViewTotals>> {
+    const [latestPerPlatform, tracked] = await Promise.all([
+      this.prisma.metricSnapshot.findMany({
+        where: { creatorUserId },
+        orderBy: { capturedAt: 'desc' },
+        distinct: ['campaignId', 'platform'],
+        select: { campaignId: true, views: true, countedViews: true },
+      }),
+      this.prisma.trackedPost.findMany({ where: { creatorUserId } }),
+    ]);
+    const totals = new Map<string, CampaignViewTotals>();
+    for (const snapshot of latestPerPlatform) {
+      const current = totals.get(snapshot.campaignId) ?? emptyTotals();
+      current.views += snapshot.views;
+      current.countedViews += countedOf(snapshot);
+      totals.set(snapshot.campaignId, current);
+    }
+    const postsByCampaign = new Map<string, TrackedPost[]>();
+    for (const post of tracked) {
+      postsByCampaign.set(post.campaignId, [...(postsByCampaign.get(post.campaignId) ?? []), post]);
+    }
+    for (const [campaignId, posts] of postsByCampaign) {
+      const current = totals.get(campaignId) ?? emptyTotals();
+      current.final = posts.every((post) => post.frozenAt !== null);
+      current.finalAt = new Date(
+        Math.max(...posts.map((post) => (post.frozenAt ?? freezeAt(post.postedAt)).getTime())),
+      );
+      totals.set(campaignId, current);
+    }
+    return totals;
+  }
+}
+
+/**
+ * Clipping campaigns pay per view at scale, so their views must come from the platform,
+ * where they can be filtered; a typed-in count cannot be checked.
+ */
+export function assertManualEntryAllowed(contentType: CampaignContentType): void {
+  if (contentType === 'CLIPPING') {
+    throw new ConflictException(
+      'Clipping campaigns only count views read from the platform; they cannot be entered by hand.',
+    );
+  }
+}
+
+/** Readings from before counted views existed count in full. */
+function countedOf(snapshot: { views: number; countedViews: number | null }): number {
+  return snapshot.countedViews ?? snapshot.views;
+}
+
+function emptyTotals(): CampaignViewTotals {
+  return { views: 0, countedViews: 0, final: false, finalAt: null };
+}
+
+function asCountryShares(value: Prisma.JsonValue | null): Record<string, number> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const shares: Record<string, number> = {};
+  for (const [code, share] of Object.entries(value)) {
+    if (typeof share === 'number') shares[code] = share;
+  }
+  return shares;
 }

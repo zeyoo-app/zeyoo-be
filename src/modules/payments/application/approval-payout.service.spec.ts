@@ -66,6 +66,25 @@ describe('ApprovalPayoutService', () => {
     expect(quote).toHaveBeenCalledWith(CAMPAIGN, 'creator-1', 10_000);
   });
 
+  it('quotes on counted views: paid views and repeat viewers come out', async () => {
+    const fetch = jest
+      .fn()
+      // 7,000 views, 1,000 of them from ads.
+      .mockResolvedValueOnce({
+        metrics: { views: 7_000, paidViews: 1_000, capturedAt: new Date() },
+      })
+      // 3,000 views from 1,000 accounts: capped at 1,500.
+      .mockResolvedValueOnce({ metrics: { views: 3_000, reach: 1_000, capturedAt: new Date() } });
+    const { service, quote } = build({ fetch });
+
+    const preview = await service.preview('sub-1', 'brand-user');
+
+    expect(preview.posts.map((post) => post.countedViews)).toEqual([6_000, 1_500]);
+    expect(preview.totalViews).toBe(10_000);
+    expect(preview.totalCountedViews).toBe(7_500);
+    expect(quote).toHaveBeenCalledWith(CAMPAIGN, 'creator-1', 7_500);
+  });
+
   it('falls back to the last recorded count when a channel cannot be read', async () => {
     const fetch = jest
       .fn()

@@ -17,30 +17,54 @@ const SUBMISSION = {
   posts: [YOUTUBE_POST] as { platform: string; url: string }[],
 };
 
-function build(submission: Partial<typeof SUBMISSION> = {}): {
+function build(
+  submission: Partial<typeof SUBMISSION> = {},
+  {
+    contentType = 'UGC',
+    frozen = false,
+    due = true,
+  }: { contentType?: string; frozen?: boolean; due?: boolean } = {},
+): {
   service: ViewTrackingService;
   recordSnapshot: jest.Mock;
   fetchForPost: jest.Mock;
   latestByPlatformForCreator: jest.Mock;
+  metrics: Record<string, jest.Mock>;
 } {
   const recordSnapshot = jest.fn().mockResolvedValue(undefined);
   const latestByPlatformForCreator = jest.fn().mockResolvedValue(new Map());
   const fetchForPost = jest.fn();
+  const metrics = {
+    recordSnapshot,
+    latestByPlatformForCreator,
+    isFrozen: jest.fn().mockResolvedValue(frozen),
+    assertNotFrozen: jest
+      .fn()
+      .mockImplementation(() =>
+        frozen ? Promise.reject(new ConflictException('final')) : Promise.resolve(),
+      ),
+    isDue: jest.fn().mockResolvedValue(due),
+    freezeDuePosts: jest.fn().mockResolvedValue(0),
+  };
   const service = new ViewTrackingService(
     {
-      requireCampaign: jest
-        .fn()
-        .mockResolvedValue({ id: 'campaign-1', organizationId: 'org-1', platform: 'TIKTOK' }),
+      requireCampaign: jest.fn().mockResolvedValue({
+        id: 'campaign-1',
+        organizationId: 'org-1',
+        platform: 'TIKTOK',
+        contentType,
+      }),
+      listPublished: jest.fn().mockResolvedValue([{ id: 'campaign-1' }]),
     } as never,
     { assertMember: jest.fn().mockResolvedValue(undefined) } as never,
     {
       withLatestLink: jest.fn().mockResolvedValue({ ...SUBMISSION, ...submission }),
       approvedWithLatestLink: jest.fn().mockResolvedValue([{ ...SUBMISSION, ...submission }]),
     } as never,
-    { recordSnapshot, latestByPlatformForCreator } as never,
+    metrics as never,
     { fetchForPost } as never,
   );
-  return { service, recordSnapshot, fetchForPost, latestByPlatformForCreator };
+  return { service, recordSnapshot, fetchForPost, latestByPlatformForCreator, metrics };
 }
 
 describe('ViewTrackingService', () => {
@@ -192,6 +216,7 @@ describe('ViewTrackingService', () => {
       {
         ...YOUTUBE_POST,
         views: 900,
+        countedViews: 900,
         likes: 4,
         comments: 1,
         shares: 0,
@@ -201,6 +226,7 @@ describe('ViewTrackingService', () => {
       {
         ...TIKTOK_POST,
         views: 0,
+        countedViews: 0,
         likes: 0,
         comments: 0,
         shares: 0,
@@ -208,5 +234,70 @@ describe('ViewTrackingService', () => {
         capturedAt: null,
       },
     ]);
+  });
+
+  it('refuses typed-in views on a Clipping campaign', async () => {
+    const { service, recordSnapshot } = build({}, { contentType: 'CLIPPING' });
+
+    await expect(
+      service.recordManualViews('submission-1', 'brand-user', { views: 10 }),
+    ).rejects.toThrow('Clipping campaigns only count views read from the platform');
+    expect(recordSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('refuses typed-in views once the post is frozen', async () => {
+    const { service, recordSnapshot } = build({}, { frozen: true });
+
+    await expect(
+      service.recordManualViews('submission-1', 'brand-user', { views: 10 }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(recordSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('does not read a frozen post when syncing', async () => {
+    const { service, fetchForPost } = build({}, { frozen: true });
+
+    const { results } = await service.syncSubmission('submission-1', 'brand-user');
+
+    expect(fetchForPost).not.toHaveBeenCalled();
+    expect(results[0].outcome).toMatchObject({ status: 'UNAVAILABLE', reason: 'FROZEN' });
+  });
+
+  it('the scheduled pass freezes due posts and reads only posts whose read is due', async () => {
+    const notDue = build({}, { due: false });
+    await notDue.service.refreshAllLiveCampaigns(new Date('2026-12-13T00:00:00Z'));
+    expect(notDue.metrics.freezeDuePosts).toHaveBeenCalled();
+    expect(notDue.fetchForPost).not.toHaveBeenCalled();
+
+    const due = build({}, { due: true });
+    due.fetchForPost.mockResolvedValue({
+      platform: 'YOUTUBE',
+      metrics: { views: 5, likes: 0, comments: 0, shares: null, capturedAt: new Date() },
+    });
+    await due.service.refreshAllLiveCampaigns(new Date('2026-12-13T00:00:00Z'));
+    expect(due.fetchForPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows counted views next to raw views for the brand', async () => {
+    const { service, latestByPlatformForCreator } = build();
+    latestByPlatformForCreator.mockResolvedValue(
+      new Map([
+        [
+          'YOUTUBE',
+          {
+            views: 1_000,
+            countedViews: 700,
+            likes: 1,
+            comments: 0,
+            shares: 0,
+            source: 'PLATFORM_API',
+          },
+        ],
+      ]),
+    );
+
+    const views = await service.getSubmissionViews('submission-1', 'brand-user');
+
+    expect(views.posts[0]).toMatchObject({ views: 1_000, countedViews: 700 });
   });
 });

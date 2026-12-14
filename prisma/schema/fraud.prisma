@@ -21,7 +21,8 @@ model FraudCase {
   level            RiskLevel
   status           FraudCaseStatus @default(OPEN)
   note             String?
-  createdByUserId  String          @db.Uuid
+  // Null when the case was opened automatically by a high view-risk score.
+  createdByUserId  String?         @db.Uuid
   resolvedByUserId String?         @db.Uuid
   resolvedAt       DateTime?
   createdAt        DateTime        @default(now())
@@ -37,6 +38,10 @@ model CreatorRiskState {
   campaignId    String    @db.Uuid
   creatorUserId String    @db.Uuid
   level         RiskLevel
+  // 0 to 100 from the view-risk rules on the creator's riskiest post.
+  score         Int       @default(0)
+  // The rules behind the score, e.g. SPIKE, HOLLOW_ENGAGEMENT.
+  signals       String[]  @default([])
   // When the level last went up; the brand's alert is sent then.
   raisedAt      DateTime?
   updatedAt     DateTime  @updatedAt

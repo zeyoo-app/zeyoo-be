@@ -4441,6 +4441,34 @@
         ]
       }
     },
+    "/me/campaigns/{campaignId}/counted-views": {
+      "get": {
+        "operationId": "CreatorViewsController_mine",
+        "parameters": [
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "metrics"
+        ]
+      }
+    },
     "/me/social-connections/complete": {
       "post": {
         "operationId": "PlatformConnectionsController_complete",

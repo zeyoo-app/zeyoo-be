@@ -3,6 +3,7 @@ import { MetricSource, SocialPlatform } from '@prisma/client';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import {
+  assertManualEntryAllowed,
   MetricService,
   MetricsUnavailableError,
   MetricsUnavailableReason,
@@ -42,6 +43,8 @@ export interface PostViews {
   /** Null when views were entered for an uploaded video rather than a published post. */
   url: string | null;
   views: number;
+  /** Views that count toward pay, after paid views and repeat viewers are taken out. */
+  countedViews: number;
   likes: number;
   comments: number;
   shares: number;
@@ -85,7 +88,9 @@ export class ViewTrackingService {
       );
     }
     const campaign = await this.campaigns.requireCampaign(submission.campaignId);
+    assertManualEntryAllowed(campaign.contentType);
     const platform = this.manualPlatform(submission, campaign.platform, input.platform);
+    await this.metrics.assertNotFrozen(submissionId, platform);
     await this.metrics.recordSnapshot({
       campaignId: campaign.id,
       creatorUserId: submission.creatorUserId,
@@ -115,19 +120,25 @@ export class ViewTrackingService {
     return this.refreshCampaign(campaignId);
   }
 
-  /** The scheduled pass: every live campaign, on behalf of the platform. */
-  async refreshAllLiveCampaigns(): Promise<void> {
+  /**
+   * The scheduled pass, on behalf of the platform: freezes posts that reached 30 days,
+   * then reads each post on a live campaign whose next read is due (hourly for 48 hours,
+   * every 6 hours to day 14, then daily).
+   */
+  async refreshAllLiveCampaigns(now = new Date()): Promise<void> {
+    await this.metrics.freezeDuePosts(now);
     const live = await this.campaigns.listPublished();
     for (const campaign of live) {
-      await this.refreshCampaign(campaign.id);
+      await this.refreshCampaign(campaign.id, now);
     }
   }
 
-  private async refreshCampaign(campaignId: string): Promise<TrackingResult> {
+  /** Reads every approved post on the campaign, or with `dueAt` only those due by then. */
+  private async refreshCampaign(campaignId: string, dueAt?: Date): Promise<TrackingResult> {
     const approved = await this.submissions.approvedWithLatestLink(campaignId);
     const results: SubmissionSyncResult[] = [];
     for (const submission of approved) {
-      results.push(...(await this.pullFromPlatform(submission)));
+      results.push(...(await this.pullFromPlatform(submission, dueAt)));
     }
     return { results };
   }
@@ -153,6 +164,7 @@ export class ViewTrackingService {
           platform,
           url,
           views: reading?.views ?? 0,
+          countedViews: reading ? (reading.countedViews ?? reading.views) : 0,
           likes: reading?.likes ?? 0,
           comments: reading?.comments ?? 0,
           shares: reading?.shares ?? 0,
@@ -164,7 +176,10 @@ export class ViewTrackingService {
   }
 
   /** Reads every post in the submission; one post failing doesn't stop the others. */
-  private async pullFromPlatform(submission: SubmissionLink): Promise<SubmissionSyncResult[]> {
+  private async pullFromPlatform(
+    submission: SubmissionLink,
+    dueAt?: Date,
+  ): Promise<SubmissionSyncResult[]> {
     const { submissionId } = submission;
     if (submission.posts.length === 0) {
       return [
@@ -178,6 +193,7 @@ export class ViewTrackingService {
     }
     const results: SubmissionSyncResult[] = [];
     for (const post of submission.posts) {
+      if (dueAt && !(await this.metrics.isDue(submissionId, post.platform, dueAt))) continue;
       results.push(await this.pullPost(submission, post));
     }
     return results;
@@ -188,6 +204,14 @@ export class ViewTrackingService {
     post: { platform: SocialPlatform; url: string },
   ): Promise<SubmissionSyncResult> {
     const { submissionId } = submission;
+    if (await this.metrics.isFrozen(submissionId, post.platform)) {
+      return unavailable(
+        submissionId,
+        post.platform,
+        'FROZEN',
+        'Views on this post are final: they froze 30 days after posting or when the campaign closed.',
+      );
+    }
     try {
       const { metrics } = await this.platformMetrics.fetchForPost(
         post.url,
