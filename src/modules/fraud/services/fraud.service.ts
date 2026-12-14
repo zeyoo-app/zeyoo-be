@@ -23,6 +23,12 @@ const BLOCKING_STATUSES: FraudCaseStatus[] = ['OPEN', 'RESOLVED'];
 export interface FraudCaseView extends FraudCase {
   campaignTitle: string;
   creatorName: string;
+  /**
+   * For a case Zeyoo opened on its own: the view-risk rules behind it (e.g. SPIKE), so
+   * apps can explain it in the reader's language instead of showing the stored note.
+   * Empty for cases a brand member opened.
+   */
+  signals: string[];
 }
 
 @Injectable()
@@ -215,10 +221,27 @@ export class FraudService {
       this.profiles.summariesByUserIds(cases.map((fraudCase) => fraudCase.creatorUserId)),
     ]);
     const titles = new Map(campaigns.map((campaign) => [campaign.id, campaign.title]));
+    const automatic = cases.filter((fraudCase) => fraudCase.createdByUserId === null);
+    const risks =
+      automatic.length === 0
+        ? []
+        : await this.prisma.creatorRiskState.findMany({
+            where: {
+              OR: automatic.map(({ campaignId, creatorUserId }) => ({ campaignId, creatorUserId })),
+            },
+            select: { campaignId: true, creatorUserId: true, signals: true },
+          });
+    const signals = new Map(
+      risks.map((risk) => [`${risk.campaignId}:${risk.creatorUserId}`, risk.signals]),
+    );
     return cases.map((fraudCase) => ({
       ...fraudCase,
       campaignTitle: titles.get(fraudCase.campaignId) ?? 'Campaign',
       creatorName: creators.get(fraudCase.creatorUserId)?.displayName ?? 'Creator',
+      signals:
+        fraudCase.createdByUserId === null
+          ? (signals.get(`${fraudCase.campaignId}:${fraudCase.creatorUserId}`) ?? [])
+          : [],
     }));
   }
 
