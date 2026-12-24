@@ -1,6 +1,5 @@
 import {
   ConflictException,
-  HttpException,
   HttpStatus,
   Injectable,
   Logger,
@@ -11,16 +10,12 @@ import { PrismaService } from '@platform/database/prisma.service';
 import { TooManyRequestsException } from '@platform/http/too-many-requests.exception';
 import { AppPaths } from '@platform/links';
 import { CampaignService, type CampaignWithBrand } from '@modules/campaigns/campaigns.public';
+import { LatLng } from '@platform/geo';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { CITIES, City, findCity } from '../domain/cities';
 import { DEFAULT_NEARBY_RANGE_KM, NEARBY_RANGES_KM, approximateKm } from '../domain/distance';
-import {
-  GeohashCell,
-  cellHalfDiagonalMeters,
-  decodeGeohash,
-  encodeGeohash,
-} from '../domain/geohash';
+import { cellHalfDiagonalMeters, decodeGeohash, encodeGeohash } from '../domain/geohash';
 import {
   JoinCheckDto,
   NearbyQueryDto,
@@ -28,6 +23,8 @@ import {
   SetLocationDto,
   UpdateLocationSettingsDto,
 } from '../dto/nearby.dto';
+import { AreaSearchService } from './area-search.service';
+import { NearbyException } from './nearby.exception';
 
 /** Failed Local-only checks a creator may have in any 24 hours. */
 export const MAX_FAILED_CHECKS_PER_DAY = 5;
@@ -38,17 +35,16 @@ const NEARBY_FEED_LIMIT = 100;
 /** Widest any place's radius can be; bounds the indexed search for "in area". */
 const MAX_PLACE_RADIUS_M = 50_000;
 
-/** An error the apps tell apart by `code`. */
-export class NearbyException extends HttpException {
-  constructor(status: HttpStatus, code: string, message: string) {
-    super({ statusCode: status, code, message }, status);
-  }
+/** Where distances are measured from, and how far off it the creator may really be. */
+interface Origin extends LatLng {
+  slackMeters: number;
 }
 
 /** The creator's saved location as they see it: never the geohash itself. */
 export interface MyLocationView {
   saved: boolean;
   source: 'DEVICE' | 'CITY' | null;
+  /** The home city or district they chose. */
   city: City | null;
   rangeKm: number;
   alertsEnabled: boolean;
@@ -146,6 +142,7 @@ export class NearbyService {
     private readonly campaigns: CampaignService,
     private readonly organizations: OrganizationService,
     private readonly notifications: NotificationService,
+    private readonly areas: AreaSearchService,
   ) {}
 
   listCities(): readonly City[] {
@@ -161,8 +158,7 @@ export class NearbyService {
 
   /** Saves the creator's coarse location (consent given in the app). */
   async setMyLocation(userId: string, dto: SetLocationDto): Promise<MyLocationView> {
-    let geohash5: string;
-    let cityId: string | null = null;
+    let area: AreaColumns;
     if (dto.source === 'DEVICE') {
       if (dto.mocked) {
         throw new NearbyException(
@@ -171,11 +167,28 @@ export class NearbyService {
           'This location comes from a mock location app. Turn it off and try again.',
         );
       }
-      geohash5 = dto.geohash as string;
+      area = { ...NO_AREA, geohash5: dto.geohash as string };
+    } else if (dto.placeId) {
+      const place = await this.areas.resolve(dto.placeId, dto.session);
+      area = {
+        geohash5: encodeGeohash(place.lat, place.lng),
+        cityId: null,
+        lat: place.lat,
+        lng: place.lng,
+        googlePlaceId: place.placeId,
+        areaNameEn: place.nameEn,
+        areaNameAr: place.nameAr,
+        countryCode: place.countryCode,
+      };
     } else {
       const city = this.requireCity(dto.cityId as string);
-      cityId = city.id;
-      geohash5 = encodeGeohash(city.lat, city.lng);
+      area = {
+        ...NO_AREA,
+        geohash5: encodeGeohash(city.lat, city.lng),
+        cityId: city.id,
+        lat: city.lat,
+        lng: city.lng,
+      };
     }
     const settings = {
       ...(dto.rangeKm !== undefined ? { rangeKm: dto.rangeKm } : {}),
@@ -183,8 +196,8 @@ export class NearbyService {
     };
     const location = await this.prisma.creatorLocation.upsert({
       where: { userId },
-      update: { geohash5, cityId, source: dto.source, ...settings },
-      create: { userId, geohash5, cityId, source: dto.source, ...settings },
+      update: { ...area, source: dto.source, ...settings },
+      create: { userId, ...area, source: dto.source, ...settings },
     });
     return toView(location);
   }
@@ -224,8 +237,7 @@ export class NearbyService {
   async nearbyFor(userId: string, query: NearbyQueryDto): Promise<NearbyFeed> {
     const location = await this.requireLocation(userId);
     const rangeKm = query.rangeKm ?? location.rangeKm;
-    const cell = decodeGeohash(location.geohash5);
-    const rows = await this.queryFeed(userId, cell, rangeKm * 1000, query.kind);
+    const rows = await this.queryFeed(userId, originOf(location), rangeKm * 1000, query.kind);
     const campaigns = await this.campaigns.findManyWithBrand(rows.map((row) => row.id));
     const byId = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
     const feed = rows.flatMap((row): NearbyCampaign[] => {
@@ -243,25 +255,25 @@ export class NearbyService {
     return {
       rangeKm,
       source: location.source,
-      city: location.cityId ? (findCity(location.cityId) ?? null) : null,
+      city: cityOf(location),
       campaigns: feed,
     };
   }
 
   private queryFeed(
     userId: string,
-    cell: GeohashCell,
+    origin: Origin,
     rangeMeters: number,
     kind: 'ALL' | 'CASH' | 'PERK',
   ): Promise<FeedRow[]> {
-    const slack = cellHalfDiagonalMeters(cell);
+    const slack = origin.slackMeters;
     // The indexed search is wide enough for both the range and the widest place radius;
     // HAVING then keeps only campaigns actually within the creator's range.
     const searchMeters = Math.max(rangeMeters, MAX_PLACE_RADIUS_M + slack);
     const kindFilter = kind === 'ALL' ? Prisma.empty : Prisma.sql`AND c.kind::text = ${kind}`;
     return this.prisma.$queryRaw<FeedRow[]>`
       WITH me AS (
-        SELECT ST_SetSRID(ST_MakePoint(${cell.lng}, ${cell.lat}), 4326)::geography AS g
+        SELECT ST_SetSRID(ST_MakePoint(${origin.lng}, ${origin.lat}), 4326)::geography AS g
       ),
       pts AS (${CAMPAIGN_POINTS})
       SELECT c.id::text AS id,
@@ -304,7 +316,7 @@ export class NearbyService {
     let inArea: boolean | null = null;
     if (campaign.localOnly) {
       const location = await this.prisma.creatorLocation.findUnique({ where: { userId } });
-      inArea = location ? await this.isInArea(campaignId, decodeGeohash(location.geohash5)) : null;
+      inArea = location ? await this.isInArea(campaignId, originOf(location)) : null;
     }
     return { localOnly: campaign.localOnly, places, inArea };
   }
@@ -363,8 +375,8 @@ export class NearbyService {
     if (dto.mocked) {
       reason = 'MOCKED';
     } else {
-      const cell = await this.checkCell(userId, dto.geohash);
-      reason = (await this.isInArea(campaignId, cell)) ? 'IN_AREA' : 'OUT_OF_AREA';
+      const origin = await this.checkOrigin(userId, dto.geohash);
+      reason = (await this.isInArea(campaignId, origin)) ? 'IN_AREA' : 'OUT_OF_AREA';
     }
     const passed = reason === 'IN_AREA';
     const check = await this.prisma.nearbyJoinCheck.create({
@@ -410,10 +422,10 @@ export class NearbyService {
     });
   }
 
-  /** The device's fresh geohash, or on the web the creator's chosen home city. */
-  private async checkCell(userId: string, geohash: string | undefined): Promise<GeohashCell> {
+  /** The device's fresh geohash, or on the web the creator's chosen home area. */
+  private async checkOrigin(userId: string, geohash: string | undefined): Promise<Origin> {
     if (geohash) {
-      return decodeGeohash(geohash);
+      return cellOrigin(geohash);
     }
     const location = await this.prisma.creatorLocation.findUnique({ where: { userId } });
     if (!location || location.source !== 'CITY') {
@@ -423,19 +435,18 @@ export class NearbyService {
         'Share your location or choose your home city to join this campaign.',
       );
     }
-    return decodeGeohash(location.geohash5);
+    return originOf(location);
   }
 
-  private async isInArea(campaignId: string, cell: GeohashCell): Promise<boolean> {
-    const slack = cellHalfDiagonalMeters(cell);
+  private async isInArea(campaignId: string, origin: Origin): Promise<boolean> {
     const rows = await this.prisma.$queryRaw<{ inArea: boolean }[]>`
       SELECT EXISTS (
         SELECT 1 FROM campaign_places p
         WHERE p."campaignId" = ${campaignId}::uuid
           AND ST_DWithin(
             p.point,
-            ST_SetSRID(ST_MakePoint(${cell.lng}, ${cell.lat}), 4326)::geography,
-            p."radiusMeters" + ${slack}
+            ST_SetSRID(ST_MakePoint(${origin.lng}, ${origin.lat}), 4326)::geography,
+            p."radiusMeters" + ${origin.slackMeters}
           )
       ) AS "inArea"`;
     return rows[0]?.inArea === true;
@@ -451,7 +462,10 @@ export class NearbyService {
     const rows = await this.prisma.$queryRaw<AlertRow[]>`
       WITH due AS (
         SELECT "userId", "rangeKm", "lastAlertAt",
-          ST_PointFromGeoHash(geohash5)::geography AS g
+          COALESCE(
+            ST_SetSRID(ST_MakePoint(lng, lat), 4326),
+            ST_PointFromGeoHash(geohash5)
+          )::geography AS g
         FROM creator_locations
         WHERE "alertsEnabled"
           AND ("lastAlertAt" IS NULL
@@ -513,6 +527,63 @@ export class NearbyService {
   }
 }
 
+type AreaColumns = Pick<
+  CreatorLocation,
+  | 'geohash5'
+  | 'cityId'
+  | 'lat'
+  | 'lng'
+  | 'googlePlaceId'
+  | 'areaNameEn'
+  | 'areaNameAr'
+  | 'countryCode'
+>;
+
+// Every column is written on each save, so nothing of the previous choice survives.
+const NO_AREA = {
+  cityId: null,
+  lat: null,
+  lng: null,
+  googlePlaceId: null,
+  areaNameEn: null,
+  areaNameAr: null,
+  countryCode: null,
+};
+
+function cellOrigin(geohash: string): Origin {
+  const cell = decodeGeohash(geohash);
+  return { lat: cell.lat, lng: cell.lng, slackMeters: cellHalfDiagonalMeters(cell) };
+}
+
+/**
+ * The centre of the city or district they chose, or of their device's cell. Someone who
+ * chose an area lives somewhere in it, not at its centre, so it gets the same slack.
+ */
+function originOf(location: CreatorLocation): Origin {
+  const origin = cellOrigin(location.geohash5);
+  return location.lat !== null && location.lng !== null
+    ? { ...origin, lat: location.lat, lng: location.lng }
+    : origin;
+}
+
+function cityOf(location: CreatorLocation): City | null {
+  if (location.cityId) {
+    return findCity(location.cityId) ?? null;
+  }
+  const { googlePlaceId, areaNameEn, areaNameAr, countryCode, lat, lng } = location;
+  if (!googlePlaceId || !areaNameEn || !countryCode || lat === null || lng === null) {
+    return null;
+  }
+  return {
+    id: googlePlaceId,
+    nameEn: areaNameEn,
+    nameAr: areaNameAr ?? areaNameEn,
+    countryCode,
+    lat,
+    lng,
+  };
+}
+
 function toView(location: CreatorLocation | null): MyLocationView {
   if (!location) {
     return {
@@ -527,7 +598,7 @@ function toView(location: CreatorLocation | null): MyLocationView {
   return {
     saved: true,
     source: location.source,
-    city: location.cityId ? (findCity(location.cityId) ?? null) : null,
+    city: cityOf(location),
     rangeKm: (NEARBY_RANGES_KM as readonly number[]).includes(location.rangeKm)
       ? location.rangeKm
       : DEFAULT_NEARBY_RANGE_KM,

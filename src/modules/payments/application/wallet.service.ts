@@ -156,7 +156,13 @@ export class WalletService {
     if (!stripeAccountId) {
       return { payoutConnected: false, identityStatus: 'not_started' };
     }
-    const ready = await this.gateway.isPayoutAccountReady(stripeAccountId);
+    // The balance is ours to show even when the payment provider can't be reached.
+    const ready = await this.gateway.isPayoutAccountReady(stripeAccountId).catch((error) => {
+      this.logger.warn(
+        `Payout readiness check failed for the wallet: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    });
     return { payoutConnected: ready, identityStatus: ready ? 'verified' : 'in_progress' };
   }
 

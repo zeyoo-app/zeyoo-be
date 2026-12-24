@@ -43,6 +43,15 @@ model CreatorLocation {
   // Id from the city list when source is CITY (see nearby/domain/cities.ts).
   cityId        String?
   source        CreatorLocationSource
+  // The centre of the city or district they chose (source CITY only: a device never
+  // sends more than its cell).
+  lat           Float?
+  lng           Float?
+  // The city or district when it came from the Google search rather than the city list.
+  googlePlaceId String?
+  areaNameEn    String?
+  areaNameAr    String?
+  countryCode   String?
   // The creator's Nearby range in km (5, 10, 25 or 50); also the reach of their alerts.
   rangeKm       Int                   @default(25)
   // Opted in to the "new campaign near you" push (at most one a day).

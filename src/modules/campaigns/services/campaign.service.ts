@@ -685,7 +685,14 @@ export class CampaignService {
     ]);
     const paid = (funded._sum.amount ?? 0) - (refunded._sum.amount ?? 0);
     if (paid < (campaign.budgetAmount ?? 0)) {
-      throw new ConflictException('Fund the campaign budget before publishing it.');
+      const message = 'Fund the campaign budget before publishing it.';
+      // The code lets the apps open the payment step, which charges the full budget, so
+      // it is only sent when nothing has been paid yet.
+      throw new ConflictException(
+        paid > 0
+          ? message
+          : { statusCode: HttpStatus.CONFLICT, code: 'CAMPAIGN_NOT_FUNDED', message },
+      );
     }
   }
 

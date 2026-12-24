@@ -74,6 +74,7 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   OUTREACH_BRAND_COUNTER: 'View offer',
   OUTREACH_COUNTER_OFFER: 'Review offer',
   OUTREACH_OFFER_ACCEPTED: 'Open campaign',
+  OUTREACH_CAMPAIGN_LIVE: 'Open campaign',
   OUTREACH_OFFER_DECLINED: 'View offer',
   OUTREACH_OFFER_EXPIRED: 'View offer',
 };
