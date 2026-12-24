@@ -1,7 +1,9 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
+import { ClipService } from '@modules/clipping/clipping.public';
 import { CreatorProfileService } from '@modules/creators/creators.public';
 import { OrganizationService, UserService } from '@modules/iam/iam.public';
+import { AchievementsService } from '@modules/gamification/gamification.public';
 import { NearbyService } from '@modules/nearby/nearby.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { WalletService } from '@modules/payments/payments.public';
@@ -24,6 +26,8 @@ export class AccountDeletionService {
     private readonly notifications: NotificationService,
     private readonly connections: PlatformConnectionService,
     private readonly nearby: NearbyService,
+    private readonly achievements: AchievementsService,
+    private readonly clips: ClipService,
   ) {}
 
   async deleteAccount(userId: string): Promise<void> {
@@ -36,6 +40,8 @@ export class AccountDeletionService {
     await this.profiles.anonymize(userId);
     await this.connections.disconnectAll(userId);
     await this.nearby.deleteAllFor(userId);
+    await this.achievements.deleteAllFor(userId);
+    await this.clips.deleteAllFor(userId);
     await this.notifications.deleteAllFor(userId);
     await this.users.anonymize(userId);
   }

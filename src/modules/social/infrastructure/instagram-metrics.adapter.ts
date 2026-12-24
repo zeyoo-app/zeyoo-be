@@ -18,6 +18,7 @@ interface MediaPage {
     like_count?: number;
     comments_count?: number;
     timestamp?: string;
+    caption?: string;
   }[];
   paging?: { next?: string };
 }
@@ -87,6 +88,9 @@ export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
       avgWatchSeconds: watchTimeMs === null ? null : watchTimeMs / MS_PER_SECOND,
       viewsByCountry: null,
       publishedAt: publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt : null,
+      // Instagram leaves the field out when a post has no caption.
+      caption: media.caption ?? '',
+      durationSeconds: null,
     };
   }
 
@@ -95,7 +99,7 @@ export class InstagramMetricsAdapter implements PlatformMetricsAdapter {
     accessToken: string,
   ): Promise<NonNullable<MediaPage['data']>[number]> {
     const query = new URLSearchParams({
-      fields: 'id,permalink,like_count,comments_count,timestamp',
+      fields: 'id,permalink,like_count,comments_count,timestamp,caption',
       limit: String(MEDIA_PAGE_SIZE),
       access_token: accessToken,
     });

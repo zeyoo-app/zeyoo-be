@@ -1,0 +1,100 @@
+// Clipping module.
+// Owns the clipping marketplace: a campaign's source videos, clippers' licences, the checks
+// a clip passes before it earns, and "Find clips" runs.
+
+// A long video clippers may cut from. Either uploaded (or imported) footage, or a link to a
+// page Zeyoo cannot read, which clippers open themselves.
+model CampaignSource {
+  id          String   @id @default(uuid()) @db.Uuid
+  campaignId  String   @db.Uuid
+  assetId     String?  @db.Uuid
+  externalUrl String?
+  title       String
+  notes       String?
+  position    Int      @default(0)
+  // The brand took it out of the library; clips already made from it stand.
+  removedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  campaign Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  asset    MediaAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId])
+  @@map("clipping_sources")
+}
+
+// A clipper's agreement to the licence: cut and post the sources for the campaign's length,
+// never the raw source, never afterwards.
+model ClipLicence {
+  campaignId    String   @db.Uuid
+  creatorUserId String   @db.Uuid
+  version       Int
+  agreedAt      DateTime @default(now())
+
+  @@id([campaignId, creatorUserId])
+  @@map("clipping_licences")
+}
+
+enum ClipCheckResult {
+  PENDING
+  PASSED
+  FAILED
+  // The platform could not be read, so nobody knows yet.
+  UNKNOWN
+}
+
+// The checks on one submitted clip. It earns only while both have passed.
+model ClipCheck {
+  submissionId  String          @id @db.Uuid
+  campaignId    String          @db.Uuid
+  creatorUserId String          @db.Uuid
+  // The clip's own file: made in Zeyoo, or uploaded with the submission.
+  clipId        String?         @db.Uuid
+  assetId       String?         @db.Uuid
+  fingerprint   String?
+  duplicate     ClipCheckResult @default(PENDING)
+  // The earlier submission with the same clip.
+  duplicateOfId String?         @db.Uuid
+  caption       ClipCheckResult @default(PENDING)
+  missingTags   String[]        @default([])
+  // Why it needs a person to look: RAW_SOURCE, LENGTH_MISMATCH, OUTSIDE_WINDOW,
+  // LOOKS_ALIKE, UNREADABLE_FILE.
+  flags         String[]        @default([])
+  checkedAt     DateTime?
+  createdAt     DateTime        @default(now())
+
+  @@index([campaignId])
+  @@map("clipping_checks")
+}
+
+enum ClipProjectStage {
+  QUEUED
+  TRANSCRIBING
+  PICKING
+  RENDERING
+  DONE
+  FAILED
+}
+
+// One "Find clips" run by a clipper on a source.
+model ClipProject {
+  id            String           @id @default(uuid()) @db.Uuid
+  campaignId    String           @db.Uuid
+  sourceId      String           @db.Uuid
+  assetId       String           @db.Uuid
+  creatorUserId String           @db.Uuid
+  language      String
+  stage         ClipProjectStage @default(QUEUED)
+  // Counted against the clipper's monthly allowance; zero for a failed run.
+  sourceMinutes Int
+  failureReason String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  clips Clip[]
+
+  @@index([creatorUserId, createdAt])
+  @@index([campaignId])
+  @@map("clipping_projects")
+}

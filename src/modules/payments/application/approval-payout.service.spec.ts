@@ -63,7 +63,7 @@ describe('ApprovalPayoutService', () => {
       ['INSTAGRAM', 3_000, 'LIVE'],
     ]);
     expect(preview.totalViews).toBe(10_000);
-    expect(quote).toHaveBeenCalledWith(CAMPAIGN, 'creator-1', 10_000);
+    expect(quote).toHaveBeenCalledWith(CAMPAIGN, 'creator-1', 10_000, 'sub-1');
   });
 
   it('quotes on counted views: paid views and repeat viewers come out', async () => {
@@ -82,7 +82,7 @@ describe('ApprovalPayoutService', () => {
     expect(preview.posts.map((post) => post.countedViews)).toEqual([6_000, 1_500]);
     expect(preview.totalViews).toBe(10_000);
     expect(preview.totalCountedViews).toBe(7_500);
-    expect(quote).toHaveBeenCalledWith(CAMPAIGN, 'creator-1', 7_500);
+    expect(quote).toHaveBeenCalledWith(CAMPAIGN, 'creator-1', 7_500, 'sub-1');
   });
 
   it('falls back to the last recorded count when a channel cannot be read', async () => {

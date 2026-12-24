@@ -89,6 +89,13 @@ describe('scoreViewRisk', () => {
       expect(risk.signals).not.toContain('SPIKE');
     });
 
+    it('is not set off by two reads seconds apart', () => {
+      const usual = [read(0, 0, 0), read(1, 1_000, 50), read(2, 2_000, 100)];
+      const secondsLater = read(2.002, 2_060, 100);
+      const risk = scoreViewRisk({ readings: [...usual, secondsLater] });
+      expect(risk.signals).not.toContain('SPIKE');
+    });
+
     it('compares growth per hour, so a longer gap is not a spike', () => {
       // +10,000 over 10 hours is the usual +1,000/h.
       const risk = scoreViewRisk({ readings: [...steady, read(12, 13_000, 151)] });

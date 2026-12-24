@@ -35,6 +35,8 @@ function build({
     { deleteAllFor: record('notifications') } as never,
     { disconnectAll: record('connections') } as never,
     { deleteAllFor: record('location') } as never,
+    { deleteAllFor: record('achievements') } as never,
+    { deleteAllFor: record('clips') } as never,
   );
   return { service, steps };
 }
@@ -45,7 +47,7 @@ describe('AccountDeletionService', () => {
 
     await service.deleteAccount('user-1');
 
-    expect(steps).toEqual(['profile', 'connections', 'location', 'notifications', 'user']);
+    expect(steps).toEqual(['profile', 'connections', 'location', 'achievements', 'clips', 'notifications', 'user']);
   });
 
   it('refuses while the creator still has money in their wallet', async () => {

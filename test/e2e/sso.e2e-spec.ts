@@ -186,7 +186,7 @@ describe('Enterprise SSO (e2e)', () => {
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(new ZodValidationPipe());
     app.useGlobalFilters(new AllExceptionsFilter());
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
     http = () => request(app.getHttpServer()) as unknown as request.SuperTest<request.Test>;
 

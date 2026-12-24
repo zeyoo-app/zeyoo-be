@@ -9,7 +9,10 @@ export type LedgerTransactionType =
   | 'CAMPAIGN_REFUND'
   | 'WALLET_TOPUP'
   | 'WALLET_FUNDING'
-  | 'WALLET_RETURN';
+  | 'WALLET_RETURN'
+  | 'CHALLENGE_POOL_FUNDING'
+  | 'CHALLENGE_PRIZE'
+  | 'CHALLENGE_POOL_RETURN';
 
 export interface PostingLine {
   accountId: string;

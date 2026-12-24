@@ -22,6 +22,10 @@ export interface UnifiedPostMetrics {
   viewsByCountry?: Record<string, number> | null;
   /** When the post went live, used to pace reads and freeze its counted views. */
   publishedAt?: Date | null;
+  /** The post's own text, for the caption check; null when the platform does not give it. */
+  caption?: string | null;
+  /** How long the video is; null when the platform does not say. */
+  durationSeconds?: number | null;
 }
 
 export type MetricsUnavailableReason =

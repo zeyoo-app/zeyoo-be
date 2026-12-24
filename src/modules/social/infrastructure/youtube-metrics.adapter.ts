@@ -13,7 +13,8 @@ const EARLIEST_DATE = '2005-01-01';
 interface YouTubeVideosResponse {
   items?: {
     statistics?: Record<string, string | undefined>;
-    snippet?: { publishedAt?: string };
+    snippet?: { publishedAt?: string; title?: string; description?: string };
+    contentDetails?: { duration?: string };
   }[];
 }
 
@@ -36,7 +37,7 @@ const NO_OWNER_SIGNALS: OwnerSignals = {
 };
 
 /**
- * YouTube Data API v3 `videos.list?part=statistics,snippet`. Public videos need only an
+ * YouTube Data API v3 `videos.list?part=statistics,snippet,contentDetails`. Public videos need only an
  * API key. Counts arrive as strings; `likeCount`/`commentCount` are omitted when the
  * owner hides them, and YouTube exposes no share count.
  *
@@ -64,7 +65,7 @@ export class YouTubeMetricsAdapter implements PlatformMetricsAdapter {
     credentials: CreatorCredentials | null = null,
   ): Promise<UnifiedPostMetrics> {
     const query = new URLSearchParams({
-      part: 'statistics,snippet',
+      part: 'statistics,snippet,contentDetails',
       id: post.postId,
       key: this.apiKey ?? '',
     });
@@ -94,6 +95,10 @@ export class YouTubeMetricsAdapter implements PlatformMetricsAdapter {
       reach: null,
       ...owner,
       publishedAt: publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt : null,
+      caption: item?.snippet
+        ? [item.snippet.title, item.snippet.description].filter(Boolean).join('\n')
+        : null,
+      durationSeconds: secondsFrom(item?.contentDetails?.duration),
     };
   }
 
@@ -134,6 +139,14 @@ export class YouTubeMetricsAdapter implements PlatformMetricsAdapter {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
   }
+}
+
+/** YouTube gives lengths as ISO 8601, e.g. PT1M5S. */
+function secondsFrom(duration: string | undefined): number | null {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration ?? '');
+  if (!match) return null;
+  const [hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0));
+  return hours * 3600 + minutes * 60 + seconds;
 }
 
 function columnIndex(report: AnalyticsReport, name: string): number {

@@ -20,6 +20,8 @@ const CATEGORY_BY_TYPE: Record<string, keyof CategoryPreferences> = {
   APPLICATION_RECEIVED: 'submissionUpdates',
   SUBMISSION_RECEIVED: 'submissionUpdates',
   APPLICATION_REVIEWED: 'submissionUpdates',
+  CLIPS_READY: 'submissionUpdates',
+  CLIP_CHECK_FAILED: 'submissionUpdates',
   VERIFICATION_REVIEWED: 'submissionUpdates',
   PERK_PARTICIPANT_JOINED: 'perkUpdates',
   PERK_DEADLINE_REMINDER: 'perkUpdates',
@@ -69,6 +71,13 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   PERK_VOUCHER_REDEEMED: 'View campaign',
   BILLING_PAYMENT_FAILED: 'Update card',
   NEARBY_CAMPAIGNS: 'View campaigns',
+  CLIPS_READY: 'See your clips',
+  CLIP_CHECK_FAILED: 'View your clip',
+  LEVEL_UP: 'View your progress',
+  BADGE_EARNED: 'View your badges',
+  CHALLENGE_WON: 'View the challenge',
+  CHALLENGE_RESULTS: 'View results',
+  CREATOR_PROGRAM_INVITE: 'View invitation',
   OUTREACH_INVITATION: 'View invitation',
   OUTREACH_FOLLOW_UP: 'View invitation',
   OUTREACH_BRAND_COUNTER: 'View offer',
@@ -79,12 +88,15 @@ const ACTION_LABEL_BY_TYPE: Record<string, string> = {
   OUTREACH_OFFER_EXPIRED: 'View offer',
 };
 const DEFAULT_ACTION_LABEL = 'Open Zeyoo';
+const ARABIC_ACTION_LABEL = 'افتح زيو';
 
 export interface NewNotification {
   userId: string;
   type: string;
   title: string;
   body: string;
+  /** The same words in Arabic, for people who use Zeyoo in Arabic. */
+  ar?: { title: string; body: string };
   /** Path of the page it is about (see AppPaths); opened on tap in every channel. */
   link?: string;
 }
@@ -113,8 +125,9 @@ export class NotificationService {
   // failed notification is logged, never allowed to undo or fail that action. Besides
   // the in-app entry it pushes to the user's devices unless they turned push off, and
   // emails them unless they turned email off.
-  async notify(notification: NewNotification, options: NotifyOptions = {}): Promise<void> {
+  async notify(message: NewNotification, options: NotifyOptions = {}): Promise<void> {
     try {
+      const { notification, arabic } = await this.inReaderLanguage(message);
       const preferences = await this.prisma.notificationPreference.findUnique({
         where: { userId: notification.userId },
       });
@@ -126,15 +139,32 @@ export class NotificationService {
         await this.pushToDevices(notification);
       }
       if (preferences?.emailEnabled !== false) {
-        await this.emailUser(notification, options);
+        await this.emailUser(
+          notification,
+          arabic ? { actionLabel: ARABIC_ACTION_LABEL, ...options } : options,
+        );
       }
     } catch (error) {
-      this.logger.warn(`Could not notify user ${notification.userId}: ${String(error)}`);
+      this.logger.warn(`Could not notify user ${message.userId}: ${String(error)}`);
     }
   }
 
+  private async inReaderLanguage({
+    ar,
+    ...notification
+  }: NewNotification): Promise<{ notification: Omit<NewNotification, 'ar'>; arabic: boolean }> {
+    if (!ar) return { notification, arabic: false };
+    const language = await this.prisma.outreachPreference.findUnique({
+      where: { userId: notification.userId },
+      select: { locale: true },
+    });
+    return language?.locale?.startsWith('ar')
+      ? { notification: { ...notification, ...ar }, arabic: true }
+      : { notification, arabic: false };
+  }
+
   // Exposed so other modules can raise a notification for a user.
-  create(notification: NewNotification): Promise<Notification> {
+  create(notification: Omit<NewNotification, 'ar'>): Promise<Notification> {
     return this.prisma.notification.create({ data: notification });
   }
 

@@ -142,7 +142,7 @@ describe('UploadsService.startVideoUpload', () => {
 
     const ticket = await service.startVideoUpload(OWNER, {
       contentType: 'video/mp4',
-      size: 20 * MB,
+      size: 20 * MB, purpose: 'SUBMISSION',
     });
 
     expect(ticket.uploadUrl).toBe('https://r2.test/signed');
@@ -164,7 +164,7 @@ describe('UploadsService.startVideoUpload', () => {
     const { service, presignPut } = setup();
 
     await expect(
-      service.startVideoUpload(OWNER, { contentType: 'video/mp4', size: 600 * MB }),
+      service.startVideoUpload(OWNER, { contentType: 'video/mp4', size: 600 * MB, purpose: 'SUBMISSION' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(presignPut).not.toHaveBeenCalled();
   });

@@ -57,7 +57,8 @@ export class TopUpService {
       ? { reference: `bypass_${randomUUID()}`, url: null }
       : await this.gateway.createFundingCheckout({
           amountMinor,
-          feeMinor: 0,
+          prizePoolMinor: 0,
+      feeMinor: 0,
           feeLabel: '',
           currencyCode: currency,
           title: 'Zeyoo wallet top-up',

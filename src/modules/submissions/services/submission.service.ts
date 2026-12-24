@@ -20,7 +20,7 @@ import {
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
 import { ApplicationService } from '@modules/applications/applications.public';
-import { CampaignService } from '@modules/campaigns/campaigns.public';
+import { CampaignService, isClipProgramme } from '@modules/campaigns/campaigns.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { CreatorProfileService, CreatorSummary } from '@modules/creators/creators.public';
 import { UploadsService } from '@modules/media/media.public';
@@ -34,7 +34,11 @@ export type SubmissionDetail = SubmissionWithRevisions & { reviews: Review[] };
 
 /** A creator's own submission, with the campaign and brand it belongs to for their list. */
 export type OwnSubmission = SubmissionWithRevisions & {
-  campaign: { title: string; organization: { name: string; logoUrl: string | null } };
+  campaign: {
+    title: string;
+    minViewsPerClip: number | null;
+    organization: { name: string; logoUrl: string | null };
+  };
 };
 
 /** A submission as a brand sees it: who made it, and whether those accounts are verified. */
@@ -78,6 +82,26 @@ export interface PerkSubmissionGate {
   onResubmitted(tx: Prisma.TransactionClient, submission: Submission): Promise<void>;
 }
 
+/**
+ * How the clipping module takes part in submitting to a Clipping campaign: the clipper must
+ * have agreed to the licence and send the clip itself, which is then checked.
+ */
+export interface ClipSubmissionGate {
+  assertCanSubmit(
+    campaign: Campaign,
+    creatorUserId: string,
+    dto: SubmitContentDto,
+    submissionId?: string,
+  ): Promise<void>;
+  /** Runs with the submission's own transaction, on a first submission and on a revision. */
+  onSubmitted(
+    tx: Prisma.TransactionClient,
+    submission: Submission,
+    dto: SubmitContentDto,
+  ): Promise<void>;
+  startChecks(submission: Submission): Promise<void>;
+}
+
 /** Runs after a creator submits content (the Open API sends submission.created). */
 export type SubmittedListener = (submission: Submission) => Promise<void>;
 
@@ -85,6 +109,7 @@ export type SubmittedListener = (submission: Submission) => Promise<void>;
 export class SubmissionService {
   private readonly logger = new Logger(SubmissionService.name);
   private perkGate: PerkSubmissionGate | null = null;
+  private clipGate: ClipSubmissionGate | null = null;
   private readonly submittedListeners: SubmittedListener[] = [];
 
   constructor(
@@ -102,9 +127,11 @@ export class SubmissionService {
     creatorUserId: string,
     dto: SubmitContentDto,
   ): Promise<SubmissionWithRevisions> {
-    await this.assertNoExistingSubmission(campaignId, creatorUserId);
-    await this.assertUploadIsOwn(creatorUserId, dto);
     const campaign = await this.campaigns.requireCampaign(campaignId);
+    const clipGate = isClipProgramme(campaign) ? this.requireClipGate() : null;
+    if (!clipGate) await this.assertNoExistingSubmission(campaignId, creatorUserId);
+    await this.assertUploadIsOwn(creatorUserId, dto);
+    await clipGate?.assertCanSubmit(campaign, creatorUserId, dto);
     const perkGate = campaign.kind === 'PERK' ? this.requirePerkGate() : null;
     if (perkGate) {
       // A Perk campaign is joined by tapping Participate, which holds a spot.
@@ -113,15 +140,34 @@ export class SubmissionService {
       // Submitting is how a creator joins; the brand approves or rejects the content.
       await this.applications.joinBySubmitting(campaignId, creatorUserId, dto.acceptedTerms);
     }
-    const created = await this.prisma.$transaction(async (tx) => {
-      const submission = await tx.submission.create({
-        data: { campaignId, creatorUserId, revisions: { create: toRevisionData(dto, campaign) } },
-        include: { revisions: REVISIONS_WITH_POSTS },
+    const slot = clipGate ? await this.nextClipSlot(campaignId, creatorUserId) : 0;
+    const created = await this.prisma
+      .$transaction(async (tx) => {
+        const submission = await tx.submission.create({
+          data: {
+            campaignId,
+            creatorUserId,
+            slot,
+            revisions: { create: toRevisionData(dto, campaign) },
+          },
+          include: { revisions: REVISIONS_WITH_POSTS },
+        });
+        await perkGate?.onSubmitted(tx, submission);
+        await clipGate?.onSubmitted(tx, submission, dto);
+        return submission;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new ConflictException('You just sent this in. Refresh to see it.');
+        }
+        throw error;
       });
-      await perkGate?.onSubmitted(tx, submission);
-      return submission;
-    });
-    await this.tellBrandTeam(campaignId, creatorUserId, 'submitted content to');
+    if (clipGate) {
+      // The brand hears about a clip once its checks are done, and only if it needs them.
+      await clipGate.startChecks(created);
+    } else {
+      await this.tellBrandTeam(campaignId, creatorUserId, 'submitted content to');
+    }
     // The submission is saved either way; a follow-up that fails is logged, not surfaced.
     for (const listener of this.submittedListeners) {
       try {
@@ -141,6 +187,26 @@ export class SubmissionService {
   /** Called once at start-up by the perks module. */
   registerPerkGate(gate: PerkSubmissionGate): void {
     this.perkGate = gate;
+  }
+
+  /** Called once at start-up by the clipping module. */
+  registerClipGate(gate: ClipSubmissionGate): void {
+    this.clipGate = gate;
+  }
+
+  private requireClipGate(): ClipSubmissionGate {
+    if (!this.clipGate) {
+      throw new Error('Clipping campaigns need the clipping module, which is not loaded.');
+    }
+    return this.clipGate;
+  }
+
+  private async nextClipSlot(campaignId: string, creatorUserId: string): Promise<number> {
+    const { _max } = await this.prisma.submission.aggregate({
+      where: { campaignId, creatorUserId },
+      _max: { slot: true },
+    });
+    return (_max.slot ?? 0) + 1;
   }
 
   private requirePerkGate(): PerkSubmissionGate {
@@ -165,6 +231,8 @@ export class SubmissionService {
     await this.assertUploadIsOwn(creatorUserId, dto);
     const campaign = await this.campaigns.requireCampaign(submission.campaignId);
     const perkGate = campaign.kind === 'PERK' ? this.requirePerkGate() : null;
+    const clipGate = isClipProgramme(campaign) ? this.requireClipGate() : null;
+    await clipGate?.assertCanSubmit(campaign, creatorUserId, dto, submission.id);
     // A Perk creator has 3 days from the change request to resubmit.
     await perkGate?.assertCanResubmit(submission);
     const revised = await this.prisma.$transaction(async (tx) => {
@@ -174,18 +242,19 @@ export class SubmissionService {
         include: { revisions: REVISIONS_WITH_POSTS },
       });
       await perkGate?.onResubmitted(tx, updated);
+      await clipGate?.onSubmitted(tx, updated, dto);
       return updated;
     });
-    await this.tellBrandTeam(submission.campaignId, creatorUserId, 'sent a revision for');
+    if (clipGate) {
+      await clipGate.startChecks(revised);
+    } else {
+      await this.tellBrandTeam(submission.campaignId, creatorUserId, 'sent a revision for');
+    }
     return revised;
   }
 
   /** New content to review is news for everyone on the brand's team (contract §1.6). */
-  private async tellBrandTeam(
-    campaignId: string,
-    creatorUserId: string,
-    action: string,
-  ): Promise<void> {
+  async tellBrandTeam(campaignId: string, creatorUserId: string, action: string): Promise<void> {
     const campaign = await this.campaigns.requireCampaign(campaignId);
     const [summary] = (await this.profiles.summariesByUserIds([creatorUserId])).values();
     const memberIds = await this.organizations.memberUserIds(campaign.organizationId);
@@ -280,7 +349,11 @@ export class SubmissionService {
       include: {
         revisions: REVISIONS_WITH_POSTS,
         campaign: {
-          select: { title: true, organization: { select: { name: true, logoUrl: true } } },
+          select: {
+            title: true,
+            minViewsPerClip: true,
+            organization: { select: { name: true, logoUrl: true } },
+          },
         },
         // Only what the creator needs: not who on the brand's team reviewed it.
         reviews: {
@@ -367,8 +440,8 @@ export class SubmissionService {
     campaignId: string,
     creatorUserId: string,
   ): Promise<void> {
-    const existing = await this.prisma.submission.findUnique({
-      where: { campaignId_creatorUserId: { campaignId, creatorUserId } },
+    const existing = await this.prisma.submission.findFirst({
+      where: { campaignId, creatorUserId },
       select: { id: true },
     });
     if (existing) {

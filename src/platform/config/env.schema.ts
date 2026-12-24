@@ -147,6 +147,23 @@ export const envSchema = z.object({
   // every 6 hours to day 14, then daily), so keep it at 60 or less; 0 disables it.
   VIEW_SYNC_INTERVAL_MINUTES: z.coerce.number().int().nonnegative().default(15),
 
+  // Video work (clipping). Jobs run where MEDIA_WORKER is on; `auto` means only in the
+  // worker process (start:worker), never in the API servers. Needs ffmpeg installed.
+  MEDIA_WORKER: z.enum(['auto', 'on', 'off']).default('auto'),
+  MEDIA_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
+  FFPROBE_PATH: z.string().min(1).default('ffprobe'),
+  // Speech to text for "Find clips": ElevenLabs Scribe, or a self-hosted Whisper server with
+  // the OpenAI transcription API (WHISPER_BASE_URL ends in /v1). `auto` takes whichever is
+  // set up, Scribe first; without either, "Find clips" is off and clippers cut by hand.
+  // `sample` returns made-up words and is refused in production.
+  SPEECH_PROVIDER: z.enum(['auto', 'elevenlabs', 'whisper', 'sample']).default('auto'),
+  ELEVENLABS_API_KEY: z.string().optional(),
+  ELEVENLABS_SPEECH_MODEL: z.string().min(1).default('scribe_v2'),
+  WHISPER_BASE_URL: z.string().url().optional(),
+  WHISPER_API_KEY: z.string().optional(),
+  WHISPER_MODEL: z.string().min(1).default('large-v3'),
+
   // AI assistants. LLM_PROVIDER picks the default provider; staff can switch the
   // provider and model at runtime from the admin console (among configured ones).
   LLM_PROVIDER: z.enum(['ollama', 'anthropic']).default('ollama'),

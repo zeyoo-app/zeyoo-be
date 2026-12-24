@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { Env } from '@platform/config/env.schema';
 import { PrismaService } from '@platform/database/prisma.service';
 import { SIGNATURE_HEADER, signatureHeader } from './webhook-signature';
-import { resolvesToPublicAddress } from './webhook-url';
+import { resolvesToPublicAddress } from '@platform/http/public-url';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;

@@ -105,16 +105,16 @@ describe('Counted views (e2e)', () => {
 
   /** A funded, published campaign the creator has joined and posted to. */
   const campaignWithPost = async (
-    contentType: 'UGC' | 'CLIPPING',
+    title: string,
   ): Promise<{ campaignId: string; submissionId: string }> => {
     const created = await http()
       .post(`/v1/organizations/${organizationId}/campaigns`)
       .set(auth(brand.token))
       .send({
-        title: `Counted ${contentType} ${runId}`,
+        title: `${title} ${runId}`,
         description: 'Pays per 1,000 counted views.',
         platforms: ['YOUTUBE'],
-        contentType,
+        contentType: 'UGC',
         visibility: 'PUBLIC',
         startDate: '2026-01-01',
         endDate: '2027-03-01',
@@ -166,7 +166,7 @@ describe('Counted views (e2e)', () => {
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(new ZodValidationPipe());
     app.useGlobalFilters(new AllExceptionsFilter());
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
     http = () => request(app.getHttpServer()) as unknown as request.SuperTest<request.Test>;
 
@@ -182,7 +182,7 @@ describe('Counted views (e2e)', () => {
       .set(auth(brand.token))
       .send({ name: `Counted Brand ${runId}` });
     organizationId = org.body.id;
-    ({ campaignId, submissionId } = await campaignWithPost('UGC'));
+    ({ campaignId, submissionId } = await campaignWithPost('Counted'));
   });
 
   afterAll(async () => {
@@ -315,7 +315,12 @@ describe('Counted views (e2e)', () => {
   });
 
   it('refuses typed-in views on a Clipping campaign', async () => {
-    const clipping = await campaignWithPost('CLIPPING');
+    const clipping = await campaignWithPost('Clipping');
+    // A Clipping campaign from before clips had their own terms.
+    await prisma.campaign.update({
+      where: { id: clipping.campaignId },
+      data: { contentType: 'CLIPPING' },
+    });
 
     const typed = await http()
       .post(`/v1/submissions/${clipping.submissionId}/views`)

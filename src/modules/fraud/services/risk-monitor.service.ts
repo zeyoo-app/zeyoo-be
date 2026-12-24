@@ -113,12 +113,12 @@ export class RiskMonitorService implements OnModuleInit {
 
   /** The riskiest of the creator's posts on the campaign. */
   private async scoreCreator(campaignId: string, creatorUserId: string): Promise<ViewRisk> {
-    const latest = await this.metrics.latestByPlatformForCreator(campaignId, creatorUserId);
+    const latest = await this.metrics.latestPosts({ campaignId, creatorUserId });
     // The campaign has no target countries yet, so the wrong-audience rule is skipped
     // until it does; the rule itself is ready for them.
     const targetCountries = null;
     let riskiest: ViewRisk = { score: 0, level: 'LOW', signals: [] };
-    for (const snapshot of latest.values()) {
+    for (const snapshot of latest) {
       const risk = snapshot.submissionId
         ? scoreViewRisk({
             readings: await this.metrics.readingsForPost(snapshot.submissionId, snapshot.platform),

@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { Campaign } from '@prisma/client';
 import { CampaignService } from '@modules/campaigns/campaigns.public';
 import { CurrencyPolicy } from '@platform/currency';
+import { EarningsSettlementService } from './earnings-settlement.service';
 import { RefundService } from './refund.service';
 
 /**
@@ -15,6 +16,7 @@ export class CampaignCloseHandler implements OnModuleInit {
   constructor(
     private readonly campaigns: CampaignService,
     private readonly refunds: RefundService,
+    private readonly settlement: EarningsSettlementService,
     private readonly currencies: CurrencyPolicy,
   ) {}
 
@@ -26,6 +28,8 @@ export class CampaignCloseHandler implements OnModuleInit {
 
   async returnUnspent(campaign: Campaign, closedByUserId: string): Promise<void> {
     if (campaign.kind !== 'CASH' || !this.currencies.isSupported(campaign.currencyCode)) return;
+    // Clips are paid on their last read views before the rest goes back.
+    await this.settlement.settleClosingClips(campaign);
     if ((await this.refunds.refundableMinor(campaign.id)) <= 0) return;
     await this.refunds.refundUnspent(campaign.id, closedByUserId);
   }

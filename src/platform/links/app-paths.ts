@@ -14,6 +14,7 @@ export const AppPaths = {
   creatorCampaign: (campaignId: string): string => `/creator/campaigns/${campaignId}`,
   creatorCampaignSubmissions: (campaignId: string): string =>
     `/creator/campaigns/${campaignId}/submissions`,
+  creatorClips: (campaignId: string): string => `/creator/campaigns/${campaignId}/clips`,
   creatorNearby: '/creator/nearby',
   creatorWallet: '/creator/wallet',
   creatorOutreach: (invitationId: string): string => `/creator/offers/${invitationId}`,
@@ -22,6 +23,8 @@ export const AppPaths = {
   creatorPerks: '/creator/wallet?tab=perks',
   creatorVoucher: (voucherId: string): string => `/creator/vouchers/${voucherId}`,
   creatorProfile: '/creator/profile',
+  creatorProgress: '/creator/progress',
+  creatorChallenge: (challengeId: string): string => `/creator/challenges/${challengeId}`,
   creatorPayoutMethod: '/creator/payout-method',
   dispute: (disputeId: string): string => `/disputes/${disputeId}`,
   adminDisputes: '/admin/disputes',

@@ -10,7 +10,7 @@ import { MediaKind, MediaStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Env } from '@platform/config/env.schema';
 import { PrismaService } from '@platform/database/prisma.service';
-import { VIDEO_MAX_BYTES } from '@platform/http/image-upload.constants';
+import { SOURCE_VIDEO_MAX_BYTES, VIDEO_MAX_BYTES } from '@platform/http/image-upload.constants';
 import {
   StartVideoUploadDto,
   UploadedImageDto,
@@ -44,8 +44,10 @@ const VIDEO_EXTENSIONS: Record<StartVideoUploadDto['contentType'], string> = {
   'video/webm': '.webm',
 };
 
-/** Long enough for a large video on a slow phone connection. */
-const VIDEO_UPLOAD_TTL_SECONDS = 60 * 60;
+/** Long enough for a large video on a slow phone connection, and a 4 GB source on any. */
+const VIDEO_UPLOAD_TTL_SECONDS = { SUBMISSION: 60 * 60, SOURCE: 12 * 60 * 60 } as const;
+const MAX_BYTES = { SUBMISSION: VIDEO_MAX_BYTES, SOURCE: SOURCE_VIDEO_MAX_BYTES } as const;
+const FOLDER = { SUBMISSION: 'videos', SOURCE: 'sources' } as const;
 
 /**
  * Stores uploaded images in object storage (Cloudflare R2) and hands back a public
@@ -108,18 +110,19 @@ export class UploadsService {
     ownerUserId: string,
     dto: StartVideoUploadDto,
   ): Promise<VideoUploadTicketDto> {
-    if (dto.size > VIDEO_MAX_BYTES) {
+    if (dto.size > MAX_BYTES[dto.purpose]) {
       throw new BadRequestException(
-        `Videos can be up to ${Math.round(VIDEO_MAX_BYTES / (1024 * 1024))} MB.`,
+        `Videos can be up to ${dto.purpose === 'SOURCE' ? '4 GB' : `${Math.round(VIDEO_MAX_BYTES / (1024 * 1024))} MB`}.`,
       );
     }
-    const key = `videos/${randomUUID()}${VIDEO_EXTENSIONS[dto.contentType]}`;
+    const ttlSeconds = VIDEO_UPLOAD_TTL_SECONDS[dto.purpose];
+    const key = `${FOLDER[dto.purpose]}/${randomUUID()}${VIDEO_EXTENSIONS[dto.contentType]}`;
     const url = `${this.publicBaseUrl}/${key}`;
     const uploadUrl = await this.storage.presignPut(
       key,
       dto.contentType,
       dto.size,
-      VIDEO_UPLOAD_TTL_SECONDS,
+      ttlSeconds,
     );
     const asset = await this.prisma.mediaAsset.create({
       data: { ownerUserId, kind: MediaKind.VIDEO, status: MediaStatus.PENDING, sourceUrl: url },
@@ -129,7 +132,7 @@ export class UploadsService {
       uploadUrl,
       uploadHeaders: { 'Content-Type': dto.contentType },
       url,
-      expiresAt: new Date(Date.now() + VIDEO_UPLOAD_TTL_SECONDS * 1_000).toISOString(),
+      expiresAt: new Date(Date.now() + ttlSeconds * 1_000).toISOString(),
     };
   }
 
@@ -142,12 +145,14 @@ export class UploadsService {
     if (asset.ownerUserId !== ownerUserId) {
       throw new ForbiddenException('This upload belongs to someone else.');
     }
-    const stored = await this.storage.stat(this.keyOf(asset.sourceUrl));
+    const key = this.keyOf(asset.sourceUrl);
+    const stored = await this.storage.stat(key);
     if (!stored) {
       throw new ConflictException('The video has not finished uploading yet.');
     }
     const contentType = stored.contentType ?? '';
-    if (stored.size > VIDEO_MAX_BYTES || !(contentType in VIDEO_EXTENSIONS)) {
+    const limit = key.startsWith(`${FOLDER.SOURCE}/`) ? SOURCE_VIDEO_MAX_BYTES : VIDEO_MAX_BYTES;
+    if (stored.size > limit || !(contentType in VIDEO_EXTENSIONS)) {
       await this.prisma.mediaAsset.update({
         where: { id: asset.id },
         data: { status: MediaStatus.FAILED },

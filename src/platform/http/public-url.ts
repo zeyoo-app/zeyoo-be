@@ -2,8 +2,8 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
 /**
- * Webhook URLs are brand-supplied, so deliveries must never reach Zeyoo's own network:
- * production allows only https to public addresses. Outside production, http to
+ * For URLs a brand gives (webhooks, linked videos): the server must never be sent into
+ * Zeyoo's own network, so production allows only https to public addresses. Outside production, http to
  * localhost is allowed so integrations (and the e2e suite) can run locally.
  */
 export function urlProblem(raw: string, production: boolean): string | null {
@@ -23,7 +23,7 @@ export function urlProblem(raw: string, production: boolean): string | null {
   return null;
 }
 
-/** Resolves the host at delivery time too, so a DNS name cannot point inside. */
+/** Resolves the host when it is used too, so a DNS name cannot point inside. */
 export async function resolvesToPublicAddress(raw: string, production: boolean): Promise<boolean> {
   if (!production) return true;
   const host = new URL(raw).hostname.replace(/^\[|\]$/g, '');

@@ -26,6 +26,7 @@ export type ReviewedListener = (submission: Submission, decision: ReviewDecision
 @Injectable()
 export class ReviewService {
   private readonly logger = new Logger(ReviewService.name);
+  private approvalGate: ((submission: Submission) => Promise<void>) | null = null;
   private readonly reviewedListeners: ReviewedListener[] = [];
 
   constructor(
@@ -46,6 +47,8 @@ export class ReviewService {
     if (submission.status !== 'PENDING') {
       throw new ConflictException('Only a pending submission can be reviewed.');
     }
+
+    if (dto.decision === 'APPROVED') await this.approvalGate?.(submission);
 
     const revisionId = await this.latestRevisionId(submissionId);
     const [, updated] = await this.prisma.$transaction([
@@ -72,6 +75,50 @@ export class ReviewService {
     });
     await this.tellListeners(updated, dto.decision);
     return updated;
+  }
+
+  /** Approves on behalf of the campaign's auto-approve rule, recorded as automatic. */
+  async approveAutomatically(submissionId: string): Promise<Submission> {
+    const submission = await this.submissions.requireSubmission(submissionId);
+    if (submission.status !== 'PENDING') {
+      throw new ConflictException('Only a pending submission can be reviewed.');
+    }
+    await this.approvalGate?.(submission);
+    const campaign = await this.campaigns.requireCampaign(submission.campaignId);
+    const revisionId = await this.latestRevisionId(submissionId);
+    const [, updated] = await this.prisma.$transaction([
+      this.prisma.review.create({
+        data: {
+          submissionId,
+          revisionId,
+          reviewerUserId: campaign.createdByUserId,
+          decision: 'APPROVED',
+          automatic: true,
+        },
+      }),
+      this.prisma.submission.update({
+        where: { id: submissionId, status: 'PENDING' },
+        data: { status: 'APPROVED' },
+      }),
+    ]);
+    await this.notifications.notify({
+      userId: submission.creatorUserId,
+      type: 'SUBMISSION_REVIEWED',
+      title: 'Your clip was approved',
+      body: `Your clip for "${campaign.title}" passed every check. It earns once it reaches the campaign's minimum views.`,
+      ar: {
+        title: 'تمت الموافقة على مقطعك',
+        body: `اجتاز مقطعك في حملة "${campaign.title}" كل الفحوصات، ويبدأ الربح عند بلوغ الحد الأدنى من المشاهدات.`,
+      },
+      link: AppPaths.creatorCampaignSubmissions(submission.campaignId),
+    });
+    await this.tellListeners(updated, 'APPROVED');
+    return updated;
+  }
+
+  /** Called once at start-up by the clipping module: throws when a clip must not be approved. */
+  registerApprovalGate(gate: (submission: Submission) => Promise<void>): void {
+    this.approvalGate = gate;
   }
 
   /**

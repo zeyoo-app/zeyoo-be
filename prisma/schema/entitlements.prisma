@@ -13,6 +13,10 @@ model PlatformSettings {
   riskDelayLowDays    Int      @default(0)
   riskDelayMediumDays Int      @default(7)
   riskDelayHighDays   Int      @default(14)
+  // "Find clips": minutes of source video a clipper may process a month, and whether
+  // exported clips carry a small Zeyoo mark.
+  clipMonthlyMinutes  Int      @default(600)
+  clipWatermark       Boolean  @default(false)
   updatedByUserId     String?  @db.Uuid
   updatedAt           DateTime @updatedAt
 

@@ -33,7 +33,10 @@ function setup(existingSubmission: Submission | null): {
     notify: jest.fn().mockResolvedValue(undefined),
   };
   const prisma = {
-    submission: { findUnique: mocks.findUnique, create: mocks.create, update: mocks.update },
+    submission: {
+      findUnique: mocks.findUnique,
+      findFirst: mocks.findUnique,
+      create: mocks.create, update: mocks.update },
     // Interactive transactions run against the same mock.
     $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
   } as unknown as PrismaService;
@@ -76,6 +79,7 @@ function buildSubmission(overrides: Partial<Submission> = {}): Submission {
     id: 'submission-1',
     campaignId: 'campaign-1',
     creatorUserId: 'creator-1',
+    slot: 0,
     status: 'NEEDS_CHANGES',
     createdAt: new Date(),
     updatedAt: new Date(),
