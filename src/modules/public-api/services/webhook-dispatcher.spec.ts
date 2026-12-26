@@ -1,5 +1,5 @@
 import { nextAttemptAt, RETRY_SCHEDULE_MS } from './webhook-dispatcher.service';
-import { isPrivateAddress, urlProblem } from './webhook-url';
+import { isPrivateAddress, urlProblem } from '@platform/http/public-url';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;

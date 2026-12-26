@@ -72,6 +72,71 @@ export class LedgerService {
     ]);
   }
 
+  /** Prize money a brand paid by card, held for its campaign's challenge. */
+  async recordPrizePoolByCard(poolOwnerId: string, pool: Money, reference: string): Promise<void> {
+    await this.postBalanced('CHALLENGE_POOL_FUNDING', reference, [
+      { spec: this.prizePoolAccount(poolOwnerId, pool.currencyCode), direction: 'CREDIT', amount: pool },
+      { spec: this.platformFundingSource(pool.currencyCode), direction: 'DEBIT', amount: pool },
+    ]);
+  }
+
+  /** Prize money a brand paid from its wallet, with Zeyoo's fee on it. */
+  async recordPrizePoolFromWallet(
+    organizationId: string,
+    poolOwnerId: string,
+    pool: Money,
+    fee: Money,
+    reference: string,
+  ): Promise<void> {
+    const total = Money.of(pool.amountMinor + fee.amountMinor, pool.currencyCode);
+    await this.postBalanced('CHALLENGE_POOL_FUNDING', reference, [
+      { spec: this.walletAccount(organizationId, pool.currencyCode), direction: 'DEBIT', amount: total },
+      { spec: this.prizePoolAccount(poolOwnerId, pool.currencyCode), direction: 'CREDIT', amount: pool },
+      ...(fee.amountMinor > 0
+        ? [{ spec: this.platformFeeRevenue(fee.currencyCode), direction: 'CREDIT' as const, amount: fee }]
+        : []),
+    ]);
+  }
+
+  /** A challenge winner's prize, from the pool to the creator's balance. */
+  async recordPrize(
+    poolOwnerId: string,
+    creatorUserId: string,
+    amount: Money,
+    reference: string,
+  ): Promise<void> {
+    await this.postBalanced('CHALLENGE_PRIZE', reference, [
+      { spec: this.prizePoolAccount(poolOwnerId, amount.currencyCode), direction: 'DEBIT', amount },
+      { spec: this.creatorAccount(creatorUserId, amount.currencyCode), direction: 'CREDIT', amount },
+    ]);
+  }
+
+  /** Prize money nobody won: to the brand's wallet, or back to Zeyoo when it paid. */
+  async recordPrizePoolReturn(
+    poolOwnerId: string,
+    organizationId: string | null,
+    amount: Money,
+    reference: string,
+  ): Promise<void> {
+    await this.postBalanced('CHALLENGE_POOL_RETURN', reference, [
+      { spec: this.prizePoolAccount(poolOwnerId, amount.currencyCode), direction: 'DEBIT', amount },
+      {
+        spec: organizationId
+          ? this.walletAccount(organizationId, amount.currencyCode)
+          : this.platformFundingSource(amount.currencyCode),
+        direction: 'CREDIT',
+        amount,
+      },
+    ]);
+  }
+
+  async prizePoolBalanceMinor(poolOwnerId: string, currencyCode: string): Promise<number> {
+    const accountId = await this.ledger.resolveAccountId(
+      this.prizePoolAccount(poolOwnerId, currencyCode),
+    );
+    return this.ledger.balanceMinor(accountId);
+  }
+
   async walletBalanceMinor(organizationId: string, currencyCode: string): Promise<number> {
     const accountId = await this.ledger.resolveAccountId(
       this.walletAccount(organizationId, currencyCode),
@@ -150,6 +215,10 @@ export class LedgerService {
 
   private walletAccount(organizationId: string, currencyCode: string): AccountSpec {
     return this.ownerAccount('ORGANIZATION_WALLET', organizationId, currencyCode);
+  }
+
+  private prizePoolAccount(poolOwnerId: string, currencyCode: string): AccountSpec {
+    return this.ownerAccount('CHALLENGE_POOL', poolOwnerId, currencyCode);
   }
 
   private creatorAccount(creatorUserId: string, currencyCode: string): AccountSpec {

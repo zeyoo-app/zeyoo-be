@@ -1,7 +1,7 @@
 // Media module.
-// Owns media assets and their generated clips. Transcoding, clip rendering, and
-// moderation run through a media provider (e.g. Mux) added as an adapter; assets
-// start PENDING and are flipped to READY by the provider's webhook.
+// Owns uploaded media, the clips cut from it, transcripts and the background jobs that
+// work on video (probing, transcribing, rendering, fingerprinting). Jobs run in the worker
+// process, never in the API servers.
 
 enum MediaKind {
   VIDEO
@@ -25,23 +25,132 @@ model MediaAsset {
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
-  clips Clip[]
+  // Read from the file by the worker; null until it has looked.
+  durationSeconds Float?
+  width           Int?
+  height          Int?
+  // Staff can block a video; a blocked one is never processed or offered to clippers.
+  blockedAt       DateTime?
+  blockedReason   String?
+  // Perceptual fingerprint: one 64-bit hash per half second, hex, comma-separated.
+  fingerprint     String?
+
+  clips      Clip[]
+  sources    CampaignSource[]
+  transcript MediaTranscript?
 
   @@index([ownerUserId])
   @@map("media_assets")
 }
 
-model Clip {
-  id           String      @id @default(uuid()) @db.Uuid
-  assetId      String      @db.Uuid
-  startSeconds Int
-  endSeconds   Int
-  status       MediaStatus @default(PENDING)
-  playbackUrl  String?
-  createdAt    DateTime    @default(now())
+// What is said in a video, word by word. Kept per video, so a source many clippers work on
+// is only transcribed once.
+model MediaTranscript {
+  assetId   String   @id @db.Uuid
+  language  String
+  provider  String
+  // [{ text, start, end }] in seconds, in spoken order.
+  words     Json
+  createdAt DateTime @default(now())
 
   asset MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
+  @@map("media_transcripts")
+}
+
+enum ClipOrigin {
+  // Cut by the clipper.
+  MANUAL
+  // Suggested by "Find clips".
+  AI
+}
+
+enum ClipCaptionStyle {
+  NONE
+  CLASSIC
+  BOLD
+  HIGHLIGHT
+}
+
+// A short vertical clip cut from a source, with its edits. `playbackUrl` is a small preview;
+// `exportUrl` is the full-quality file made when the clipper exports it.
+model Clip {
+  id           String      @id @default(uuid()) @db.Uuid
+  assetId      String      @db.Uuid
+  startSeconds Float
+  endSeconds   Float
+  // The state of the preview.
+  status       MediaStatus @default(PENDING)
+  playbackUrl  String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @default(now()) @updatedAt
+
+  creatorUserId String?          @db.Uuid
+  campaignId    String?          @db.Uuid
+  sourceId      String?          @db.Uuid
+  projectId     String?          @db.Uuid
+  // The submission this clip was posted in; a submitted clip is kept.
+  submissionId  String?          @db.Uuid
+  origin        ClipOrigin       @default(MANUAL)
+  title         String?
+  // Why the moment works on its own, from the assistant.
+  reason        String?
+  // Suggested text for the post, with the campaign's tags.
+  postCaption   String?
+  captionStyle  ClipCaptionStyle @default(CLASSIC)
+  // The words shown, with times from the start of the source; the clipper can fix them.
+  captionWords  Json             @default("[]")
+  // Goes up with every edit, so a render of an older edit is thrown away.
+  revision      Int              @default(1)
+  exportStatus  MediaStatus?
+  exportUrl     String?
+  failureReason String?
+  fingerprint   String?
+  // When the files are deleted; null once submitted.
+  expiresAt     DateTime?
+
+  asset   MediaAsset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  project ClipProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
   @@index([assetId])
+  @@index([creatorUserId, campaignId])
+  @@index([expiresAt])
+  @@index([submissionId])
   @@map("media_clips")
+}
+
+enum MediaJobKind {
+  PROBE_ASSET
+  IMPORT_SOURCE
+  FIND_CLIPS
+  RENDER_PREVIEW
+  EXPORT_CLIP
+  CHECK_CLIP
+}
+
+enum MediaJobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+// The video work queue. A worker takes the oldest due job with a row lock, so each job runs
+// once however many workers are up; one that dies with its worker is picked up again.
+model MediaJob {
+  id        String         @id @default(uuid()) @db.Uuid
+  kind      MediaJobKind
+  // The asset, clip, project, source or submission the job is about.
+  subjectId String         @db.Uuid
+  status    MediaJobStatus @default(QUEUED)
+  attempts  Int            @default(0)
+  runAfter  DateTime       @default(now())
+  lockedAt  DateTime?
+  error     String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([status, runAfter])
+  @@index([kind, subjectId])
+  @@map("media_jobs")
 }

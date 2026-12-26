@@ -4,7 +4,8 @@ import { MetricsUnavailableError, UnifiedPostMetrics } from '../domain/unified-m
 import { FetchFn, fetchJson, toCount } from './fetch-json';
 
 const VIDEO_QUERY_ENDPOINT = 'https://open.tiktokapis.com/v2/video/query/';
-const VIDEO_FIELDS = 'id,create_time,view_count,like_count,comment_count,share_count';
+const VIDEO_FIELDS =
+  'id,create_time,view_count,like_count,comment_count,share_count,title,video_description,duration';
 const MS_PER_SECOND = 1000;
 
 interface TikTokVideoQueryResponse {
@@ -79,6 +80,8 @@ export class TikTokMetricsAdapter implements PlatformMetricsAdapter {
       avgWatchSeconds: null,
       viewsByCountry: null,
       publishedAt: createdAt === null ? null : new Date(createdAt * MS_PER_SECOND),
+      caption: [video.title, video.video_description].filter(Boolean).join('\n'),
+      durationSeconds: toCount(video.duration),
     };
   }
 }

@@ -10,6 +10,7 @@ import { LLM_CONFIG, LlmConfig } from '../llm/llm-config';
 import { LlmError } from '../llm/llm.types';
 import { LLM_PROVIDERS, ProviderRegistry } from '../llm/provider-registry';
 import { CampaignBriefDraft, campaignBriefV1 } from '../prompts/campaign-brief.v1';
+import { ClipMoments, ClipMomentsContext, clipMomentsV1 } from '../prompts/clip-moments.v1';
 import {
   ContentIdeas,
   ContentIdeasContext,
@@ -159,6 +160,16 @@ export class AiAssistantService {
     const result = await this.execute(userId, contentIdeasV1, context, options);
     await this.saveContentIdeas(userId, campaignId, context, result);
     return result;
+  }
+
+  /** The moments in one part of a video's transcript that would make good clips. */
+  async pickClipMoments(
+    userId: string,
+    context: ClipMomentsContext,
+    options: RunOptions,
+  ): Promise<ClipMoments> {
+    const short = { ...context, guidelines: clip(context.guidelines, LIMITS.guidelines) || null };
+    return (await this.execute(userId, clipMomentsV1, short, options)).data;
   }
 
   /** The creator's last ideas for this campaign, or null when there are none to show. */

@@ -1,9 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Clip, MediaAsset } from '@prisma/client';
+import { MediaAsset } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
-import { CreateClipDto, RegisterAssetDto } from '../dto/media.dto';
-
-export type MediaAssetWithClips = MediaAsset & { clips: Clip[] };
+import { RegisterAssetDto } from '../dto/media.dto';
 
 @Injectable()
 export class MediaService {
@@ -20,25 +18,15 @@ export class MediaService {
     });
   }
 
-  getOwned(ownerUserId: string, assetId: string): Promise<MediaAssetWithClips> {
+  getOwned(ownerUserId: string, assetId: string): Promise<MediaAsset> {
     return this.requireOwnedAsset(ownerUserId, assetId);
-  }
-
-  async requestClip(ownerUserId: string, assetId: string, dto: CreateClipDto): Promise<Clip> {
-    await this.requireOwnedAsset(ownerUserId, assetId);
-    return this.prisma.clip.create({
-      data: { assetId, startSeconds: dto.startSeconds, endSeconds: dto.endSeconds },
-    });
   }
 
   private async requireOwnedAsset(
     ownerUserId: string,
     assetId: string,
-  ): Promise<MediaAssetWithClips> {
-    const asset = await this.prisma.mediaAsset.findUnique({
-      where: { id: assetId },
-      include: { clips: true },
-    });
+  ): Promise<MediaAsset> {
+    const asset = await this.prisma.mediaAsset.findUnique({ where: { id: assetId } });
     if (!asset || asset.ownerUserId !== ownerUserId) {
       throw new NotFoundException('Media asset not found.');
     }

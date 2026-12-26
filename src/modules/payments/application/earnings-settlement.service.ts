@@ -1,8 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Campaign, RiskLevel } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
-import { AgreedTerms, CampaignService, OutreachService } from '@modules/campaigns/campaigns.public';
+import {
+  AgreedTerms,
+  CampaignService,
+  isClipProgramme,
+  OutreachService,
+} from '@modules/campaigns/campaigns.public';
 import { PlatformSettingsService } from '@modules/entitlements/entitlements.public';
 import { assessEngagement, FraudService, RiskMonitorService } from '@modules/fraud/fraud.public';
 import { OrganizationService } from '@modules/iam/iam.public';
@@ -11,6 +16,7 @@ import { MetricService } from '@modules/social/social.public';
 import { SubmissionService } from '@modules/submissions/submissions.public';
 import { calculateCreatorEntitlement } from '../domain/earnings-calculator';
 import { cashTermsOf } from '../domain/cash-terms';
+import { clipEntitlement, clipperEntitlement, ClipTerms } from '../domain/clip-earnings';
 import { Money } from '../domain/money';
 import { FundingService } from './funding.service';
 import { LedgerService } from './ledger.service';
@@ -101,6 +107,8 @@ export interface PayoutQuote {
 
 const MINOR_UNITS_PER_MAJOR = 100;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/** Clips are paid as their views come in, but at most about once a day per clipper. */
+const CLIP_PAY_GAP_MS = 20 * 60 * 60 * 1000;
 const NO_ENGAGEMENT = { views: 0, likes: 0, comments: 0, shares: 0 };
 
 /**
@@ -112,6 +120,8 @@ const NO_ENGAGEMENT = { views: 0, likes: 0, comments: 0, shares: 0 };
  */
 @Injectable()
 export class EarningsSettlementService {
+  private readonly logger = new Logger(EarningsSettlementService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly campaigns: CampaignService,
@@ -195,10 +205,82 @@ export class EarningsSettlementService {
   }
 
   /**
+   * Clipping campaigns pay without the brand pressing anything: approved clips that passed
+   * their checks and the minimum views earn as their views are read.
+   */
+  async settleClipProgrammes(now = new Date()): Promise<void> {
+    const live = (await this.campaigns.listPublished()).filter(isClipProgramme);
+    for (const campaign of live) {
+      try {
+        const paidRecently = await this.prisma.creatorEarning.findMany({
+          where: {
+            campaignId: campaign.id,
+            updatedAt: { gt: new Date(now.getTime() - CLIP_PAY_GAP_MS) },
+          },
+          select: { creatorUserId: true },
+        });
+        const skip = new Set(paidRecently.map((row) => row.creatorUserId));
+        await this.settle(campaign, (creatorUserId) => !skip.has(creatorUserId));
+      } catch (error) {
+        this.logger.error(`Paying clips on campaign ${campaign.id} failed: ${String(error)}`);
+      }
+    }
+  }
+
+  /** The last payment on a Clipping campaign that is closing, before its budget goes back. */
+  async settleClosingClips(campaign: Campaign): Promise<void> {
+    if (isClipProgramme(campaign)) await this.settle(campaign);
+  }
+
+  /** What each approved clip has earned by its own views, before the cap per clipper. */
+  async clipEarnings(campaign: Campaign): Promise<Map<string, number>> {
+    const [clips, terms] = await Promise.all([
+      this.payableClips(campaign.id),
+      this.outreach.agreedTermsByCreator(campaign.id),
+    ]);
+    return new Map(
+      clips.map(({ submissionId, creatorUserId, views }) => [
+        submissionId,
+        clipEntitlement(clipTermsOf(campaign, terms.get(creatorUserId) ?? null), views),
+      ]),
+    );
+  }
+
+  /** Counted views of every approved clip that passed its checks. */
+  private async payableClips(
+    campaignId: string,
+  ): Promise<{ submissionId: string; creatorUserId: string; views: number }[]> {
+    const [approved, checks, views] = await Promise.all([
+      this.prisma.submission.findMany({
+        where: { campaignId, status: 'APPROVED' },
+        select: { id: true, creatorUserId: true },
+      }),
+      this.prisma.clipCheck.findMany({
+        where: { campaignId, duplicate: 'PASSED', caption: 'PASSED' },
+        select: { submissionId: true },
+      }),
+      this.metrics.latestViewsBySubmission(campaignId),
+    ]);
+    const passed = new Set(checks.map((check) => check.submissionId));
+    return approved
+      .filter(({ id }) => passed.has(id))
+      .map(({ id, creatorUserId }) => ({
+        submissionId: id,
+        creatorUserId,
+        views: views.get(id)?.countedViews ?? 0,
+      }));
+  }
+
+  /**
    * The payout for one creator at a given view count, as the next settlement would make
    * it. Callers check access to the campaign first.
    */
-  async quote(campaign: Campaign, creatorUserId: string, views: number): Promise<PayoutQuote> {
+  async quote(
+    campaign: Campaign,
+    creatorUserId: string,
+    views: number,
+    submissionId?: string,
+  ): Promise<PayoutQuote> {
     const [spendableMinor, accruedByCreator, pausedCreatorIds, terms] = await Promise.all([
       this.spendableMinor(campaign),
       this.accruedByCreator(campaign.id),
@@ -207,16 +289,23 @@ export class EarningsSettlementService {
     ]);
     const budgetRemainingMinor = Math.max(0, spendableMinor - sum(accruedByCreator.values()));
     const alreadyPaidMinor = accruedByCreator.get(creatorUserId) ?? 0;
-    const entitledMinor = this.entitledMinor(campaign, views, terms);
+    // A clipper is paid for all their clips together, so this one is added to the others.
+    const otherClips = isClipProgramme(campaign)
+      ? (await this.payableClips(campaign.id))
+          .filter((clip) => clip.creatorUserId === creatorUserId)
+          .filter((clip) => clip.submissionId !== submissionId)
+          .map((clip) => clip.views)
+      : null;
+    const entitledAt = (of: Campaign): number =>
+      otherClips
+        ? clipperEntitlement(clipTermsOf(of, terms), [...otherClips, views])
+        : this.entitledMinor(of, views, terms);
+    const entitledMinor = entitledAt(campaign);
     const owedMinor = Math.max(0, entitledMinor - alreadyPaidMinor);
     const paused = pausedCreatorIds.has(creatorUserId);
     const payNowMinor = paused ? 0 : Math.min(owedMinor, budgetRemainingMinor);
     const capMinor = campaign.maxRewardPerCreatorAmount;
-    const uncappedMinor = this.entitledMinor(
-      { ...campaign, maxRewardPerCreatorAmount: null },
-      views,
-      terms,
-    );
+    const uncappedMinor = entitledAt({ ...campaign, maxRewardPerCreatorAmount: null });
     return {
       currencyCode: campaign.currencyCode,
       rewardType: cashTermsOf(campaign).rewardType,
@@ -242,7 +331,7 @@ export class EarningsSettlementService {
    * been paid yet, for the brand who approved it. Callers check access first.
    */
   async payCreator(campaign: Campaign, creatorUserId: string): Promise<CreatorSettlement> {
-    const summary = await this.settle(campaign, creatorUserId);
+    const summary = await this.settle(campaign, (id) => id === creatorUserId);
     return (
       summary.creators[0] ?? {
         creatorUserId,
@@ -254,8 +343,12 @@ export class EarningsSettlementService {
     );
   }
 
-  private async settle(campaign: Campaign, onlyCreatorId?: string): Promise<SettlementSummary> {
+  private async settle(
+    campaign: Campaign,
+    includes: (creatorUserId: string) => boolean = () => true,
+  ): Promise<SettlementSummary> {
     const campaignId = campaign.id;
+    const clips = isClipProgramme(campaign) ? await this.payableClips(campaignId) : null;
     const [
       approvedIds,
       viewsByCreator,
@@ -273,20 +366,20 @@ export class EarningsSettlementService {
       this.outreach.agreedTermsByCreator(campaignId),
     ]);
 
-    const creatorIds = onlyCreatorId
-      ? approvedIds.filter((id) => id === onlyCreatorId)
-      : approvedIds;
+    const creatorIds = [...new Set(approvedIds)].filter(includes);
     let budgetRemainingMinor = spendableMinor - sum(accruedByCreator.values());
     const creators: CreatorSettlement[] = [];
     // Sequential on purpose: each credit shrinks the budget the next one may use.
     for (const creatorUserId of creatorIds) {
       const views = viewsByCreator.get(creatorUserId) ?? 0;
       const alreadyAccrued = accruedByCreator.get(creatorUserId) ?? 0;
-      const entitledMinor = this.entitledMinor(
-        campaign,
-        views,
-        termsByCreator.get(creatorUserId) ?? null,
-      );
+      const agreed = termsByCreator.get(creatorUserId) ?? null;
+      const entitledMinor = clips
+        ? clipperEntitlement(
+            clipTermsOf(campaign, agreed),
+            clips.filter((clip) => clip.creatorUserId === creatorUserId).map(({ views: v }) => v),
+          )
+        : this.entitledMinor(campaign, views, agreed);
       const paused = pausedCreatorIds.has(creatorUserId);
       const creditMinor = paused
         ? 0
@@ -296,7 +389,11 @@ export class EarningsSettlementService {
         (await this.accrue(campaign, creatorUserId, creditMinor, alreadyAccrued));
       const creditedNowMinor = credited ? creditMinor : 0;
       if (credited) {
-        const availableAt = await this.holdForRisk(campaign, creatorUserId, creditMinor);
+        const availableAt = await this.holdForRisk(
+          campaign.id,
+          creatorUserId,
+          Money.of(creditMinor, campaign.currencyCode),
+        );
         await this.notifyCredited(campaign, creatorUserId, creditMinor, availableAt);
       }
       budgetRemainingMinor -= creditedNowMinor;
@@ -323,10 +420,10 @@ export class EarningsSettlementService {
    * (platform settings: 0 / 7 / 14 days by default). Returns when it can be withdrawn,
    * or null when it is available at once.
    */
-  private async holdForRisk(
-    campaign: Campaign,
+  async holdForRisk(
+    campaignId: string | null,
     creatorUserId: string,
-    creditMinor: number,
+    credited: Money,
   ): Promise<Date | null> {
     const level = await this.risk.creatorRiskLevel(creatorUserId);
     const days = await this.settings.riskDelayDays(level);
@@ -335,9 +432,9 @@ export class EarningsSettlementService {
     await this.prisma.earningHold.create({
       data: {
         creatorUserId,
-        campaignId: campaign.id,
-        amount: creditMinor,
-        currencyCode: campaign.currencyCode,
+        campaignId,
+        amount: credited.amountMinor,
+        currencyCode: credited.currencyCode,
         riskLevel: level,
         availableAt,
       },
@@ -413,6 +510,15 @@ export class EarningsSettlementService {
     if (!(await this.claim(campaign, creatorUserId, previousMinor, newTotalMinor))) {
       return false;
     }
+    // Two passes paying different creators at once could together outrun the budget.
+    const [claimed, spendableMinor] = await Promise.all([
+      this.accruedByCreator(campaign.id),
+      this.spendableMinor(campaign),
+    ]);
+    if (sum(claimed.values()) > spendableMinor) {
+      await this.claim(campaign, creatorUserId, newTotalMinor, previousMinor);
+      return false;
+    }
     try {
       await this.ledger.recordEarning(
         campaign.organizationId,
@@ -469,6 +575,16 @@ export class EarningsSettlementService {
       throw error;
     }
   }
+}
+
+/** The clip terms, at the clipper's own rate when they negotiated one. */
+function clipTermsOf(campaign: Campaign, agreed: AgreedTerms | null): ClipTerms {
+  return {
+    ratePerThousand: agreed?.rewardAmount ?? cashTermsOf(campaign).rewardAmount,
+    minViews: campaign.minViewsPerClip ?? 0,
+    maxPerClip: campaign.maxRewardPerClipAmount,
+    maxPerClipper: campaign.maxRewardPerCreatorAmount,
+  };
 }
 
 function sum(values: Iterable<number>): number {

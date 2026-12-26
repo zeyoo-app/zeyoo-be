@@ -92,6 +92,8 @@ model TrackedPost {
   lastReadAt    DateTime?
   nextReadAt    DateTime
   frozenAt      DateTime?
+  // The post's text at the last read; null when the platform does not give it.
+  caption       String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 

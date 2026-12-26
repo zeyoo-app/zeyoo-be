@@ -51,6 +51,7 @@ import {
   renderTemplate,
   TemplateFields,
 } from '../outreach/outreach-templates';
+import { HEAD_START_LEVELS, headStartEnds, visibleInvitation } from '../domain/head-start';
 import { CampaignService } from './campaign.service';
 import { DeliveryProfile, OutreachPreferenceService } from './outreach-preference.service';
 
@@ -334,7 +335,7 @@ export class OutreachService implements OnModuleInit {
   async listForCreator(creatorUserId: string): Promise<OutreachThread[]> {
     await this.expireDue({ creatorUserId });
     const invitations = await this.prisma.campaignInvitation.findMany({
-      where: { creatorUserId, offers: { some: {} } },
+      where: { creatorUserId, offers: { some: {} }, ...visibleInvitation() },
       orderBy: { createdAt: 'desc' },
       include: THREAD_INCLUDE,
     });
@@ -346,7 +347,7 @@ export class OutreachService implements OnModuleInit {
     const invitation = await this.prisma.campaignInvitation.findUnique({
       where: { id: invitationId },
     });
-    if (!invitation || invitation.creatorUserId !== creatorUserId) {
+    if (!invitation || invitation.creatorUserId !== creatorUserId || isHeld(invitation)) {
       throw new NotFoundException('Invitation not found.');
     }
     return this.threadFor(invitationId, 'CREATOR');
@@ -361,7 +362,7 @@ export class OutreachService implements OnModuleInit {
     const invitation = await this.prisma.campaignInvitation.findUnique({
       where: { id: invitationId },
     });
-    if (!invitation || invitation.creatorUserId !== creatorUserId) {
+    if (!invitation || invitation.creatorUserId !== creatorUserId || isHeld(invitation)) {
       throw new NotFoundException('Invitation not found.');
     }
     return this.respond(invitationId, offerId, creatorUserId, 'CREATOR', dto);
@@ -682,8 +683,14 @@ export class OutreachService implements OnModuleInit {
   ): Promise<OutreachInviteResult> {
     const invitationId = await this.prisma.$transaction(async (tx) => {
       await this.assertUnderDailyLimit(tx, campaign.organizationId);
+      const visibleFrom = await this.headStartFor(tx, campaign, creator.id);
       const invitation = await tx.campaignInvitation.create({
-        data: { campaignId: campaign.id, creatorUserId: creator.id, invitedByUserId: requesterId },
+        data: {
+          campaignId: campaign.id,
+          creatorUserId: creator.id,
+          invitedByUserId: requesterId,
+          visibleFrom,
+        },
       });
       const offer = await tx.campaignOffer.create({
         data: {
@@ -697,7 +704,8 @@ export class OutreachService implements OnModuleInit {
           rewardAmount: campaign.kind === 'CASH' ? campaign.rewardAmount : null,
           postCount: 1,
           currencyCode: campaign.currencyCode,
-          expiresAt: new Date(Date.now() + OUTREACH_RULES.offerTtlMs),
+          // The creator gets the full time to answer from when they can see it.
+          expiresAt: new Date((visibleFrom?.getTime() ?? Date.now()) + OUTREACH_RULES.offerTtlMs),
         },
       });
       await this.recordAndDeliver(
@@ -716,6 +724,73 @@ export class OutreachService implements OnModuleInit {
       return invitation.id;
     });
     return { invitationId, emailedTo: null, status: 'PENDING' };
+  }
+
+  /** Until when a creator waits because an Elite creator was invited here first. */
+  private async headStartFor(
+    tx: Prisma.TransactionClient,
+    campaign: CampaignWithBrand,
+    creatorUserId: string,
+  ): Promise<Date | null> {
+    if (campaign.visibility !== 'PRIVATE') return null;
+    const invited = await tx.campaignInvitation.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { createdAt: 'asc' },
+      select: { creatorUserId: true, createdAt: true },
+    });
+    const early = await tx.creatorStanding.findMany({
+      where: {
+        userId: { in: [creatorUserId, ...invited.map((row) => row.creatorUserId)] },
+        level: { in: HEAD_START_LEVELS },
+      },
+      select: { userId: true },
+    });
+    const earlyIds = new Set(early.map((standing) => standing.userId));
+    return headStartEnds({
+      hasHeadStart: earlyIds.has(creatorUserId),
+      firstHeadStartInviteAt:
+        invited.find((row) => earlyIds.has(row.creatorUserId))?.createdAt ?? null,
+      now: new Date(),
+    });
+  }
+
+  /** Delivers invitations whose wait behind an Elite head start is over. */
+  async releaseHeadStarts(now = new Date()): Promise<number> {
+    const due = await this.prisma.campaignInvitation.findMany({
+      where: { visibleFrom: { lte: now } },
+      include: { messages: { where: { kind: 'INVITATION' }, take: 1 } },
+    });
+    let delivered = 0;
+    for (const { id, creatorUserId, status, messages } of due) {
+      const claimed = await this.prisma.campaignInvitation.updateMany({
+        where: { id, visibleFrom: { not: null } },
+        data: { visibleFrom: null },
+      });
+      const message = messages.at(0);
+      if (claimed.count === 0 || status !== 'PENDING' || !message) continue;
+      const profile = await this.preferences.deliveryProfile(creatorUserId);
+      const quiet = isQuietHours(now, profile.timeZone);
+      await this.notifications.notify(
+        {
+          userId: creatorUserId,
+          type: 'OUTREACH_INVITATION',
+          title: OUTREACH_TITLES.INVITATION[profile.locale],
+          body: profile.locale === 'ar' ? message.bodyAr : message.bodyEn,
+          link: AppPaths.creatorOutreach(id),
+        },
+        {
+          push: !quiet,
+          emailFooter: CREATOR_CONTROLS_FOOTER[profile.locale],
+          actionLabel: profile.locale === 'ar' ? 'عرض الرسالة' : undefined,
+        },
+      );
+      await this.prisma.outreachMessage.update({
+        where: { id: message.id },
+        data: { pushSent: !quiet, pushHeldReason: quiet ? 'QUIET_HOURS' : null },
+      });
+      delivered += 1;
+    }
+    return delivered;
   }
 
   private async emailInvite(
@@ -856,6 +931,8 @@ export class OutreachService implements OnModuleInit {
     };
     const body = renderBoth(message.template, stored);
     const quiet = toCreator && isQuietHours(new Date(), creatorProfile.timeZone);
+    // Behind an Elite head start: releaseHeadStarts tells the creator when it is over.
+    const held = toCreator && isHeld(invitation);
     const isOutcome = !['INVITATION', 'FOLLOW_UP', 'BRAND_COUNTER', 'COUNTER_OFFER'].includes(
       message.kind,
     );
@@ -875,15 +952,15 @@ export class OutreachService implements OnModuleInit {
         bodyEn: body.en,
         bodyAr: body.ar,
         offerId: message.offerId ?? null,
-        pushSent: toCreator && !quiet,
-        pushHeldReason: quiet ? 'QUIET_HOURS' : null,
+        pushSent: toCreator && !quiet && !held,
+        pushHeldReason: held ? 'HEAD_START' : quiet ? 'QUIET_HOURS' : null,
       },
     });
 
     // Notifications go out after the write; a failed one is logged, never fatal.
     const type = `OUTREACH_${message.kind}`;
     const deliveries: Promise<void>[] = [];
-    if (toCreator) {
+    if (toCreator && !held) {
       const locale = creatorProfile.locale;
       deliveries.push(
         this.notifications.notify(
@@ -1113,6 +1190,11 @@ function toOfferView(offer: CampaignOffer): OfferView {
 
 function toAgreed(row: CampaignCreatorTerms): AgreedTerms {
   return { rewardAmount: row.rewardAmount, postCount: row.postCount };
+}
+
+/** The creator cannot see it yet: an Elite creator's 24-hour head start is running. */
+function isHeld(invitation: { visibleFrom?: Date | null }): boolean {
+  return Boolean(invitation.visibleFrom && invitation.visibleFrom > new Date());
 }
 
 /** A transaction-scoped Postgres advisory lock, released at commit or rollback. */

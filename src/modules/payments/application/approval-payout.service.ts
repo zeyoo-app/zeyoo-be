@@ -88,6 +88,7 @@ export class ApprovalPayoutService {
     const recorded = await this.metrics.latestByPlatformForCreator(
       campaign.id,
       submission.creatorUserId,
+      submissionId,
     );
     const posts: PreviewPost[] = [];
     for (const post of submission.posts) {
@@ -140,7 +141,12 @@ export class ApprovalPayoutService {
       posts,
       totalViews,
       totalCountedViews,
-      quote: await this.settlement.quote(campaign, submission.creatorUserId, totalCountedViews),
+      quote: await this.settlement.quote(
+        campaign,
+        submission.creatorUserId,
+        totalCountedViews,
+        submissionId,
+      ),
     };
   }
 
@@ -157,6 +163,15 @@ export class ApprovalPayoutService {
       return this.recordForPerk(submissionId, requesterId, campaign.currencyCode);
     }
     return this.recordAndPay(submissionId, requesterId);
+  }
+
+  /**
+   * Approves a clip that passed every check, for a campaign with auto-approve on, and pays
+   * for its views like any approval. Checked by the clipping module, which calls this.
+   */
+  async approveAutomatically(submissionId: string): Promise<void> {
+    await this.reviews.approveAutomatically(submissionId);
+    await this.recordAndPay(submissionId, null);
   }
 
   /**
@@ -207,11 +222,16 @@ export class ApprovalPayoutService {
 
   // Reads the posts for the record, then pays this one creator — never the others on
   // the campaign, whose new views wait for the brand to pay them too.
-  private async recordAndPay(submissionId: string, requesterId: string): Promise<ApprovalResult> {
+  private async recordAndPay(
+    submissionId: string,
+    requesterId: string | null,
+  ): Promise<ApprovalResult> {
     const submission = await this.submissions.withLatestLink(submissionId);
     const campaign = await this.campaigns.requireCampaign(submission.campaignId);
     try {
-      const { results } = await this.tracking.syncSubmission(submissionId, requesterId);
+      const { results } = await (requesterId
+        ? this.tracking.syncSubmission(submissionId, requesterId)
+        : this.tracking.readSubmissionNow(submissionId));
       const paid = await this.settlement.payCreator(campaign, submission.creatorUserId);
       return {
         submissionId,

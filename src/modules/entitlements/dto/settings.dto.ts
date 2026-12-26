@@ -11,6 +11,9 @@ export const updatePlatformSettingsSchema = z
     riskDelayLowDays: delayDays.optional(),
     riskDelayMediumDays: delayDays.optional(),
     riskDelayHighDays: delayDays.optional(),
+    /** Minutes of source video a clipper may put through "Find clips" a month. */
+    clipMonthlyMinutes: z.number().int().min(0).max(100_000).optional(),
+    clipWatermark: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, 'Change at least one setting.');
 

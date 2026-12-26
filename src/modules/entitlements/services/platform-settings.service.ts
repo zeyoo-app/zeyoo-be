@@ -11,6 +11,8 @@ export interface PlatformSettingsUpdate {
   riskDelayLowDays?: number;
   riskDelayMediumDays?: number;
   riskDelayHighDays?: number;
+  clipMonthlyMinutes?: number;
+  clipWatermark?: boolean;
 }
 
 export interface FeeOverrideView extends OrganizationFeeOverride {

@@ -45,6 +45,18 @@ export class StripePaymentGateway implements PaymentGatewayPort {
             product_data: { name: input.title },
           },
         },
+        ...(input.prizePoolMinor > 0
+          ? [
+              {
+                quantity: 1,
+                price_data: {
+                  currency: input.currencyCode.toLowerCase(),
+                  unit_amount: input.prizePoolMinor,
+                  product_data: { name: 'Challenge prize pool' },
+                },
+              },
+            ]
+          : []),
         ...(input.feeMinor > 0
           ? [
               {

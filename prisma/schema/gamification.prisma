@@ -1,0 +1,217 @@
+// Gamification module.
+// Owns XP, levels, badges, challenges and leaderboards. Only verified, approved work
+// scores, and anything later found to be fraud is taken back. Levels never change pay.
+
+enum CreatorLevel {
+  STARTER
+  RISING
+  PRO
+  ELITE
+  ICON
+}
+
+enum XpSource {
+  SUBMISSION_APPROVED
+  CLEAN_APPROVAL
+  // One row for every 1,000 views read from the platform, up to 50 a submission.
+  VERIFIED_VIEWS
+  VOUCHER_REDEEMED
+  IDENTITY_VERIFIED
+  SOCIAL_CONNECTED
+  WEEKLY_STREAK
+  CHALLENGE_PRIZE
+  // Cancels another row (referenceId is that row's id) after fraud or a lost dispute.
+  REVERSAL
+}
+
+// The XP ledger. Rows are never changed: XP is taken back by adding a REVERSAL row.
+model XpEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  source       XpSource
+  points       Int
+  // What earned it; unique with the source, so nothing scores twice.
+  referenceId  String
+  campaignId   String?  @db.Uuid
+  submissionId String?  @db.Uuid
+  categoryId   String?  @db.Uuid
+  // When it was earned, which decides the week and month it counts in. A reversal
+  // carries the time of the row it cancels, so it lowers the same boards.
+  earnedAt     DateTime
+  createdAt    DateTime @default(now())
+
+  @@unique([source, referenceId])
+  @@index([userId, earnedAt])
+  @@index([earnedAt])
+  @@map("xp_events")
+}
+
+// A creator's running totals, worked out from the XP ledger.
+model CreatorStanding {
+  userId           String       @id @db.Uuid
+  xp               Int          @default(0)
+  level            CreatorLevel @default(STARTER)
+  streakWeeks      Int          @default(0)
+  // Sunday (Riyadh) of the latest week in the streak.
+  streakWeekStart  DateTime?
+  // Reaching Icon invites the creator to Zeyoo's creator programme.
+  programInvitedAt DateTime?
+  programJoinedAt  DateTime?
+  syncedAt         DateTime     @default(now())
+
+  @@index([level])
+  @@map("creator_standings")
+}
+
+// What an automatic badge counts. MANUAL badges are given by staff or won in a challenge.
+enum BadgeRule {
+  APPROVED_POSTS
+  VERIFIED_VIEWS
+  CLEAN_APPROVALS_IN_A_ROW
+  VOUCHERS_REDEEMED
+  IDENTITY_VERIFIED
+  MANUAL
+}
+
+model Badge {
+  id            String    @id @default(uuid()) @db.Uuid
+  key           String    @unique
+  nameEn        String
+  nameAr        String
+  descriptionEn String
+  descriptionAr String
+  icon          String
+  rule          BadgeRule
+  threshold     Int       @default(1)
+  active        Boolean   @default(true)
+  sortOrder     Int       @default(100)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  awards     CreatorBadge[]
+  challenges Challenge[]
+
+  @@map("badges")
+}
+
+model CreatorBadge {
+  id               String   @id @default(uuid()) @db.Uuid
+  badgeId          String   @db.Uuid
+  userId           String   @db.Uuid
+  awardedAt        DateTime @default(now())
+  // Set when it was won in a challenge or given by staff.
+  challengeId      String?  @db.Uuid
+  awardedByStaffId String?  @db.Uuid
+
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([badgeId, userId])
+  @@index([userId])
+  @@map("creator_badges")
+}
+
+enum ChallengeScope {
+  // Run by Zeyoo staff, ranked by XP earned in the window.
+  PLATFORM
+  // Run by a brand on its Cash campaign, ranked by verified views on approved posts.
+  CAMPAIGN
+}
+
+enum ChallengeStatus {
+  // A brand challenge whose campaign is not live yet.
+  DRAFT
+  LIVE
+  // Ended; results are frozen for 72 hours before prizes are paid.
+  REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+model Challenge {
+  id              String          @id @default(uuid()) @db.Uuid
+  scope           ChallengeScope
+  status          ChallengeStatus @default(DRAFT)
+  campaignId      String?         @unique @db.Uuid
+  organizationId  String?         @db.Uuid
+  titleEn         String
+  titleAr         String?
+  descriptionEn   String          @default("")
+  descriptionAr   String?
+  startsAt        DateTime
+  endsAt          DateTime
+  reviewEndsAt    DateTime?
+  completedAt     DateTime?
+  // Who a Zeyoo challenge is for; null = everyone.
+  country         String?
+  categoryId      String?         @db.Uuid
+  // Zeyoo challenge: everyone with this many approved posts in the window wins.
+  targetPosts     Int?
+  // Zeyoo challenge: the top this many on the board win.
+  winnerCount     Int?
+  badgeId         String?         @db.Uuid
+  prizeXp         Int             @default(0)
+  // Cash prizes (minor units), split between the top places in basis points.
+  prizePoolAmount Int             @default(0)
+  currencyCode    String
+  prizeSplitBps   Int[]           @default([5000, 3000, 2000])
+  // Verified views a creator needs to place in a brand challenge.
+  minViews        Int             @default(1000)
+  createdByUserId String          @db.Uuid
+  refreshedAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  badge   Badge?           @relation(fields: [badgeId], references: [id], onDelete: SetNull)
+  entries ChallengeEntry[]
+
+  @@index([scope, status])
+  @@index([status, endsAt])
+  @@map("challenges")
+}
+
+model ChallengeEntry {
+  id            String    @id @default(uuid()) @db.Uuid
+  challengeId   String    @db.Uuid
+  userId        String    @db.Uuid
+  score         Int       @default(0)
+  approvedPosts Int       @default(0)
+  // When the score was first reached: ties go to whoever got there first.
+  reachedAt     DateTime
+  // Null while hidden (open HIGH fraud case) or, in a brand challenge, below minViews.
+  rank          Int?
+  hidden        Boolean   @default(false)
+  prizeAmount   Int       @default(0)
+  prizeXp       Int       @default(0)
+  won           Boolean   @default(false)
+  prizePaidAt   DateTime?
+
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, userId])
+  @@index([challengeId, rank])
+  @@index([userId])
+  @@map("challenge_entries")
+}
+
+enum LeaderboardPeriod {
+  WEEKLY
+  MONTHLY
+}
+
+// Ranked rows, rewritten hourly. `board` is "all", "country:SA", "category:<id>" or
+// "country:SA|category:<id>".
+model LeaderboardSnapshot {
+  id          String            @id @default(uuid()) @db.Uuid
+  period      LeaderboardPeriod
+  periodStart DateTime
+  board       String
+  rank        Int
+  userId      String            @db.Uuid
+  score       Int
+  reachedAt   DateTime
+  takenAt     DateTime
+
+  @@unique([period, periodStart, board, userId])
+  @@index([period, periodStart, board, rank])
+  @@map("leaderboard_snapshots")
+}

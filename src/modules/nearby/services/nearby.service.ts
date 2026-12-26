@@ -293,6 +293,7 @@ export class NearbyService {
             SELECT 1 FROM campaign_invitations i
             WHERE i."campaignId" = c.id AND i."creatorUserId" = ${userId}::uuid
               AND i.status = 'PENDING'
+              AND (i."visibleFrom" IS NULL OR i."visibleFrom" <= now() AT TIME ZONE 'UTC')
           )
         )
         AND ST_DWithin(pts.point, me.g, ${searchMeters})

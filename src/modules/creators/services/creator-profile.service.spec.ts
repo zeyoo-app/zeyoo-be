@@ -125,12 +125,16 @@ describe('CreatorProfileService.getPublicByUserId', () => {
       creatorProfile: { findUnique: jest.fn().mockResolvedValue(profile) },
       application: { count: jest.fn().mockResolvedValue(3) },
       submission: { count: jest.fn().mockResolvedValue(7) },
+      creatorStanding: {
+        findMany: jest.fn().mockResolvedValue([{ userId: 'user-1', level: 'RISING' }]),
+      },
     } as unknown as PrismaService;
     const service = new CreatorProfileService(prisma, { notify: jest.fn() } as never);
 
     const visible = await service.getPublicByUserId('user-1');
 
     expect(visible).not.toHaveProperty('verificationNote');
+    expect(visible.level).toBe('RISING');
     expect(visible.trackRecord).toEqual({
       campaignsJoined: 3,
       approvedSubmissions: 7,

@@ -7,7 +7,7 @@ import { PrismaService } from '@platform/database/prisma.service';
 import { apiErrors } from '../errors';
 import { ALL_WEBHOOK_EVENTS, PING_EVENT, WebhookEvent } from '../scopes';
 import { WebhookDispatcherService } from './webhook-dispatcher.service';
-import { urlProblem } from './webhook-url';
+import { urlProblem } from '@platform/http/public-url';
 
 const MAX_ENDPOINTS = 10;
 const MAX_PAGE_SIZE = 100;

@@ -32,6 +32,8 @@ export const VIEW_RISK_RULES = {
   spikeGrowthMultiple: 10,
   /** …while likes plus comments grew less than this share of that multiple. */
   spikeEngagementMatchShare: 0.5,
+  /** Reads closer than this are skipped: a few views in a few seconds is not a rate. */
+  spikeMinGapHours: 0.5,
   /** Likes plus comments per view below this… */
   hollowEngagementRate: 0.002,
   /** …once the post has at least this many views. */
@@ -127,7 +129,8 @@ function ratePerHour(
  * The last read's view growth against the post's usual growth (the average over the
  * reads before it). Needs at least three reads and some usual growth to compare with.
  */
-function isSpike(readings: PostReading[]): boolean {
+function isSpike(allReadings: PostReading[]): boolean {
+  const readings = spaced(allReadings);
   if (readings.length < 3) return false;
   const views = (reading: PostReading): number => reading.views;
   const viewRates: number[] = [];
@@ -152,6 +155,17 @@ function isSpike(readings: PostReading[]): boolean {
   }
   const engagementMultiple = latestEngagementRate / usualEngagementRate;
   return engagementMultiple < viewMultiple * VIEW_RISK_RULES.spikeEngagementMatchShare;
+}
+
+/** The last read and, going back from it, only reads far enough apart to measure growth. */
+function spaced(readings: PostReading[]): PostReading[] {
+  const kept: PostReading[] = [];
+  for (const reading of [...readings].reverse()) {
+    const next = kept.at(0);
+    const gapMs = next ? next.capturedAt.getTime() - reading.capturedAt.getTime() : Infinity;
+    if (gapMs >= VIEW_RISK_RULES.spikeMinGapHours * MS_PER_HOUR) kept.unshift(reading);
+  }
+  return kept;
 }
 
 function isHollow(reading: PostReading): boolean {

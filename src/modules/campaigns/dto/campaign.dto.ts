@@ -62,11 +62,29 @@ const campaignFields = z.object({
   rewardType: rewardTypeSchema.optional(),
   rewardAmount: z.number().int().positive().optional(),
   maxRewardPerCreatorAmount: z.number().int().positive().optional(),
+  // Clip terms: only on a CLIPPING campaign, where each clip is paid on its own views.
+  minViewsPerClip: z.number().int().nonnegative().max(10_000_000).optional(),
+  maxRewardPerClipAmount: z.number().int().positive().nullish(),
+  /** Words every clip's caption must contain, besides the hashtags and mentions. */
+  requiredCaption: z.string().trim().max(200).nullish(),
+  autoApproveClips: z.boolean().optional(),
+  postingOpensAt: z.coerce.date().nullish(),
+  postingClosesAt: z.coerce.date().nullish(),
   // Perk terms: required for a PERK campaign, refused on a CASH campaign.
   perk: perkSchema.optional(),
 });
 
 type CampaignInput = z.infer<typeof campaignFields>;
+
+/** Fields only a CLIPPING campaign has. */
+export const CLIP_TERMS = [
+  'minViewsPerClip',
+  'maxRewardPerClipAmount',
+  'requiredCaption',
+  'autoApproveClips',
+  'postingOpensAt',
+  'postingClosesAt',
+] as const;
 
 const CASH_TERMS = ['currencyCode', 'budgetAmount', 'rewardType', 'rewardAmount'] as const;
 

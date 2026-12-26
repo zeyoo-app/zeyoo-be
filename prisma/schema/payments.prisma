@@ -11,6 +11,9 @@ enum LedgerAccountOwnerType {
   // A brand's prepaid balance, not yet committed to any campaign (USD only). It can
   // only be spent on campaigns; there are no withdrawals.
   ORGANIZATION_WALLET
+  // Prize money held for one challenge until its winners are paid. The owner is the
+  // campaign for a brand challenge, or the challenge itself for one Zeyoo funds.
+  CHALLENGE_POOL
 }
 
 enum LedgerEntryDirection {
@@ -29,6 +32,12 @@ enum LedgerTransactionType {
   WALLET_FUNDING
   // A closed campaign's unspent budget moved back into the brand's wallet.
   WALLET_RETURN
+  // Prize money paid in for a challenge (by the brand's card or wallet, or by Zeyoo).
+  CHALLENGE_POOL_FUNDING
+  // A winner's prize, from the challenge's pool to the creator's balance.
+  CHALLENGE_PRIZE
+  // Prize money nobody won, back to the brand's wallet (or to Zeyoo).
+  CHALLENGE_POOL_RETURN
 }
 
 enum FundingStatus {
@@ -105,7 +114,10 @@ model CampaignFunding {
   campaignId     String        @db.Uuid
   organizationId String        @db.Uuid
   amount         Int // minor units; the budget credited to the brand's wallet
-  // Platform fee charged on top of the budget in the same payment (minor units).
+  // Prize money for the campaign's challenge, paid in the same payment (minor units). It
+  // is held apart from the budget and only ever pays the challenge's winners.
+  prizePoolAmount Int          @default(0)
+  // Platform fee on the budget and the prize pool, in the same payment (minor units).
   feeAmount      Int           @default(0)
   currencyCode   String
   status         FundingStatus @default(PENDING)
@@ -246,7 +258,8 @@ model BudgetTransfer {
 model EarningHold {
   id            String    @id @default(uuid()) @db.Uuid
   creatorUserId String    @db.Uuid
-  campaignId    String    @db.Uuid
+  // Null for a prize from a challenge Zeyoo runs, which belongs to no campaign.
+  campaignId    String?   @db.Uuid
   amount        Int // minor units
   currencyCode  String
   riskLevel     RiskLevel

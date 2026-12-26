@@ -34,9 +34,19 @@ export interface WalletView {
   identityStatus: 'not_started' | 'in_progress' | 'verified';
 }
 
+export type CreatorEntryCode =
+  | 'campaign_earning'
+  | 'challenge_prize'
+  | 'withdrawal'
+  | 'withdrawal_requested'
+  | 'withdrawal_held';
+
 export interface CreatorLedgerEntryView {
   id: string;
   kind: 'earning' | 'withdrawal' | 'hold';
+  /** What a posted entry is, for clients that show it in their own language. */
+  code: CreatorEntryCode;
+  /** English wording, for clients that do not translate the code. */
   description: string;
   /** Signed: positive for earnings, negative for money leaving the wallet. */
   amount: MoneyView;
@@ -51,7 +61,11 @@ export type OrganizationEntryCode =
   | 'wallet_return'
   | 'card_funding'
   | 'creator_payout'
-  | 'card_refund';
+  | 'card_refund'
+  | 'prize_pool'
+  | 'prize_pool_card'
+  | 'challenge_prize'
+  | 'prize_pool_return';
 
 export interface OrganizationLedgerEntryView {
   id: string;
@@ -75,7 +89,8 @@ export interface OrganizationTotals {
 
 /**
  * How each ledger line reads in a brand's activity. Moves between the wallet and a
- * campaign post on both accounts; only the wallet side is listed, so it shows once.
+ * campaign or a prize pool post on both accounts; only the wallet side is listed, so it
+ * shows once.
  */
 function describeOrganizationEntry(
   accountType: string,
@@ -96,7 +111,25 @@ function describeOrganizationEntry(
         description: 'Unspent budget returned to wallet',
       };
     }
+    if (transactionType === 'CHALLENGE_POOL_FUNDING') {
+      return { kind: 'campaign', code: 'prize_pool', description: 'Challenge prize pool' };
+    }
+    if (transactionType === 'CHALLENGE_POOL_RETURN') {
+      return {
+        kind: 'topup',
+        code: 'prize_pool_return',
+        description: 'Unwon prize money returned to wallet',
+      };
+    }
     return null;
+  }
+  if (accountType === 'CHALLENGE_POOL') {
+    if (transactionType === 'CHALLENGE_PRIZE') {
+      return { kind: 'campaign', code: 'challenge_prize', description: 'Challenge prize paid' };
+    }
+    return transactionType === 'CHALLENGE_POOL_FUNDING'
+      ? { kind: 'topup', code: 'prize_pool_card', description: 'Challenge prize pool paid by card' }
+      : null;
   }
   if (transactionType === 'WALLET_FUNDING' || transactionType === 'WALLET_RETURN') return null;
   if (transactionType === 'CAMPAIGN_REFUND') {
@@ -109,6 +142,18 @@ function describeOrganizationEntry(
   return credit
     ? { kind: 'topup', code: 'card_funding', description: 'Campaign funding' }
     : { kind: 'campaign', code: 'creator_payout', description: 'Creator payout' };
+}
+
+function describeCreatorEntry(
+  transactionType: string,
+  credit: boolean,
+): Pick<CreatorLedgerEntryView, 'code' | 'description'> {
+  if (transactionType === 'CHALLENGE_PRIZE') {
+    return { code: 'challenge_prize', description: 'Challenge prize' };
+  }
+  return credit
+    ? { code: 'campaign_earning', description: 'Campaign earnings' }
+    : { code: 'withdrawal', description: 'Withdrawal' };
 }
 
 /** Read models over the ledger for the wallet screens, plus creator payout onboarding. */
@@ -185,7 +230,7 @@ export class WalletService {
       return {
         id: entry.id,
         kind: credit ? 'earning' : 'withdrawal',
-        description: credit ? 'Campaign earnings' : 'Withdrawal',
+        ...describeCreatorEntry(entry.transaction.type, credit),
         amount: money(credit ? entry.amount : -entry.amount, entry.currencyCode),
         date: entry.createdAt.toISOString(),
         status: 'completed',
@@ -194,6 +239,7 @@ export class WalletService {
     const inFlight: CreatorLedgerEntryView[] = withdrawals.map((withdrawal) => ({
       id: withdrawal.id,
       kind: withdrawal.status === 'HELD' ? 'hold' : 'withdrawal',
+      code: withdrawal.status === 'HELD' ? 'withdrawal_held' : 'withdrawal_requested',
       description: withdrawal.status === 'HELD' ? 'Withdrawal on hold' : 'Withdrawal requested',
       amount: money(-withdrawal.amount, withdrawal.currencyCode),
       date: withdrawal.createdAt.toISOString(),
@@ -208,12 +254,33 @@ export class WalletService {
     requesterId: string,
   ): Promise<OrganizationLedgerEntryView[]> {
     await this.organizations.assertMember(organizationId, requesterId);
+    const challenged = await this.prisma.campaign.findMany({
+      where: { organizationId, prizePoolAmount: { not: null } },
+      select: { id: true },
+    });
     const entries = await this.prisma.ledgerEntry.findMany({
       where: {
-        account: {
-          ownerType: { in: ['ORGANIZATION', 'ORGANIZATION_WALLET'] },
-          ownerId: organizationId,
-        },
+        OR: [
+          {
+            account: {
+              ownerType: { in: ['ORGANIZATION', 'ORGANIZATION_WALLET'] },
+              ownerId: organizationId,
+            },
+          },
+          {
+            account: {
+              ownerType: 'CHALLENGE_POOL',
+              ownerId: { in: challenged.map((campaign) => campaign.id) },
+            },
+            // A pool paid from the wallet is already listed on the wallet side.
+            NOT: {
+              transaction: {
+                type: 'CHALLENGE_POOL_FUNDING',
+                entries: { some: { account: { ownerType: 'ORGANIZATION_WALLET' } } },
+              },
+            },
+          },
+        ],
       },
       orderBy: { createdAt: 'desc' },
       take: 200,

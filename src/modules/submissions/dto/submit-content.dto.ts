@@ -17,6 +17,9 @@ export const submitContentSchema = z
     // The uploaded video for UPLOAD. For LINK, older clients send their one post link
     // here instead of `posts`; the service treats it as a single post.
     contentUrl: z.string().url().optional(),
+    // The clip made in Zeyoo that these posts show, on a Clipping campaign. A clip made
+    // elsewhere is sent as an UPLOAD instead, so it can be checked for duplicates.
+    clipId: z.string().uuid().optional(),
     // One published post per campaign platform the creator posted on.
     posts: z.array(postSchema).min(1).max(6).optional(),
     note: z.string().max(1000).optional(),

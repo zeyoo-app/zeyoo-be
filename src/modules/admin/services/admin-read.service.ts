@@ -1,5 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { CampaignStatus, Prisma, UserStatus, UserType, WithdrawalSpeed, WithdrawalStatus } from '@prisma/client';
+import {
+  CampaignContentType,
+  CampaignStatus,
+  Prisma,
+  UserStatus,
+  UserType,
+  WithdrawalSpeed,
+  WithdrawalStatus,
+} from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { StaffService } from '@modules/iam/iam.public';
 
@@ -84,6 +92,7 @@ export interface AdminCampaignRow {
   /** Budget a closed or draft campaign has not spent and can still return to the brand. */
   refundableMinor: number;
   submissionCount: number;
+  contentType: CampaignContentType;
   createdAt: Date;
   publishedAt: Date | null;
 }
@@ -381,6 +390,7 @@ export class AdminReadService {
           campaign.status === 'PUBLISHED' ? 0 : Math.max(0, funded - refunded - paid),
         submissionCount:
           submissions.find((row) => row.campaignId === campaign.id)?._count._all ?? 0,
+        contentType: campaign.contentType,
         createdAt: campaign.createdAt,
         publishedAt: campaign.publishedAt,
       };

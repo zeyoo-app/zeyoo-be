@@ -126,7 +126,7 @@ export class MetricService implements OnModuleInit {
         exclusions: { create: exclusions },
       },
     });
-    await this.trackRead(reading, metrics.publishedAt ?? null);
+    await this.trackRead(reading, metrics.publishedAt ?? null, metrics.caption ?? null);
     // The reading is stored either way; a follow-up that fails is logged, not surfaced.
     for (const listener of this.recordedListeners) {
       try {
@@ -139,7 +139,11 @@ export class MetricService implements OnModuleInit {
   }
 
   /** Moves the post's read schedule on from this read, starting it on the first one. */
-  private async trackRead(reading: SnapshotReading, publishedAt: Date | null): Promise<void> {
+  private async trackRead(
+    reading: SnapshotReading,
+    publishedAt: Date | null,
+    caption: string | null,
+  ): Promise<void> {
     const readAt = reading.metrics.capturedAt;
     const key = { submissionId: reading.submissionId, platform: reading.platform };
     const existing = await this.prisma.trackedPost.findUnique({
@@ -156,8 +160,14 @@ export class MetricService implements OnModuleInit {
         postedAt,
         lastReadAt: readAt,
         nextReadAt: nextReadAt(postedAt, readAt),
+        caption,
       },
-      update: { postedAt, lastReadAt: readAt, nextReadAt: nextReadAt(postedAt, readAt) },
+      update: {
+        postedAt,
+        lastReadAt: readAt,
+        nextReadAt: nextReadAt(postedAt, readAt),
+        ...(caption === null ? {} : { caption }),
+      },
     });
   }
 
@@ -244,17 +254,21 @@ export class MetricService implements OnModuleInit {
     creatorUserId: string,
   ): Promise<PostCountedViews[]> {
     const [latest, tracked] = await Promise.all([
-      this.prisma.metricSnapshot.findMany({
-        where: { campaignId, creatorUserId },
-        orderBy: { capturedAt: 'desc' },
-        distinct: ['platform'],
-        include: { exclusions: true },
-      }),
+      this.prisma.metricSnapshot
+        .findMany({
+          where: { campaignId, creatorUserId },
+          orderBy: { capturedAt: 'desc' },
+          distinct: ['submissionId', 'platform'],
+          include: { exclusions: true },
+        })
+        .then(onePerPost),
       this.prisma.trackedPost.findMany({ where: { campaignId, creatorUserId } }),
     ]);
-    const trackedByPlatform = new Map(tracked.map((post) => [post.platform, post]));
+    const trackedByPost = new Map(
+      tracked.map((post) => [`${post.submissionId}:${post.platform}`, post]),
+    );
     return latest.map((snapshot) => {
-      const post = trackedByPlatform.get(snapshot.platform);
+      const post = trackedByPost.get(`${snapshot.submissionId}:${snapshot.platform}`);
       return {
         submissionId: snapshot.submissionId,
         platform: snapshot.platform,
@@ -290,12 +304,7 @@ export class MetricService implements OnModuleInit {
   // Snapshots are cumulative readings over time, so only each creator's most
   // recent reading per platform counts; summing every snapshot would double-count.
   async latestViewsByCreator(campaignId: string): Promise<Map<string, number>> {
-    const latestPerPlatform = await this.prisma.metricSnapshot.findMany({
-      where: { campaignId },
-      orderBy: { capturedAt: 'desc' },
-      distinct: ['creatorUserId', 'platform'],
-      select: { creatorUserId: true, views: true },
-    });
+    const latestPerPlatform = await this.latestPosts({ campaignId });
     const viewsByCreator = new Map<string, number>();
     for (const { creatorUserId, views } of latestPerPlatform) {
       viewsByCreator.set(creatorUserId, (viewsByCreator.get(creatorUserId) ?? 0) + views);
@@ -305,11 +314,7 @@ export class MetricService implements OnModuleInit {
 
   // Every engagement count from each creator's most recent readings, for risk checks.
   async latestReadingsByCreator(campaignId: string): Promise<Map<string, EngagementReading>> {
-    const latestPerPlatform = await this.prisma.metricSnapshot.findMany({
-      where: { campaignId },
-      orderBy: { capturedAt: 'desc' },
-      distinct: ['creatorUserId', 'platform'],
-    });
+    const latestPerPlatform = await this.latestPosts({ campaignId });
     const readings = new Map<string, EngagementReading>();
     for (const snapshot of latestPerPlatform) {
       const current = readings.get(snapshot.creatorUserId) ?? {
@@ -330,12 +335,7 @@ export class MetricService implements OnModuleInit {
 
   // Each campaign's most recent reading per platform, summed for one creator.
   async latestViewsByCampaignForCreator(creatorUserId: string): Promise<Map<string, number>> {
-    const latestPerPlatform = await this.prisma.metricSnapshot.findMany({
-      where: { creatorUserId },
-      orderBy: { capturedAt: 'desc' },
-      distinct: ['campaignId', 'platform'],
-      select: { campaignId: true, views: true },
-    });
+    const latestPerPlatform = await this.latestPosts({ creatorUserId });
     const viewsByCampaign = new Map<string, number>();
     for (const { campaignId, views } of latestPerPlatform) {
       viewsByCampaign.set(campaignId, (viewsByCampaign.get(campaignId) ?? 0) + views);
@@ -343,13 +343,49 @@ export class MetricService implements OnModuleInit {
     return viewsByCampaign;
   }
 
-  /** One creator's most recent reading on each platform they posted on for a campaign. */
+  /** Every post's most recent reading on a campaign, whoever made it. */
+  latestPosts(where: { campaignId?: string; creatorUserId?: string }): Promise<MetricSnapshot[]> {
+    return this.prisma.metricSnapshot
+      .findMany({
+        where,
+        orderBy: { capturedAt: 'desc' },
+        distinct: ['campaignId', 'creatorUserId', 'submissionId', 'platform'],
+      })
+      .then(onePerPost);
+  }
+
+  /** Each submission's raw and counted views, summed over the platforms it was posted on. */
+  async latestViewsBySubmission(
+    campaignId: string,
+  ): Promise<Map<string, { views: number; countedViews: number }>> {
+    const totals = new Map<string, { views: number; countedViews: number }>();
+    for (const post of await this.latestPosts({ campaignId })) {
+      if (!post.submissionId) continue;
+      const current = totals.get(post.submissionId) ?? { views: 0, countedViews: 0 };
+      totals.set(post.submissionId, {
+        views: current.views + post.views,
+        countedViews: current.countedViews + countedOf(post),
+      });
+    }
+    return totals;
+  }
+
+  /**
+   * One creator's most recent reading on each platform they posted on for a campaign. A
+   * clipper has many posts there, so callers looking at one of them pass its submission.
+   */
   async latestByPlatformForCreator(
     campaignId: string,
     creatorUserId: string,
+    submissionId?: string,
   ): Promise<Map<SocialPlatform, MetricSnapshot>> {
     const latestPerPlatform = await this.prisma.metricSnapshot.findMany({
-      where: { campaignId, creatorUserId },
+      where: {
+        campaignId,
+        creatorUserId,
+        // Readings from before tracking carry no submission.
+        ...(submissionId ? { OR: [{ submissionId }, { submissionId: null }] } : {}),
+      },
       orderBy: { capturedAt: 'desc' },
       distinct: ['platform'],
     });
@@ -363,12 +399,7 @@ export class MetricService implements OnModuleInit {
 
   // The payable side of latestViewsByCreator: each creator's counted views per platform.
   async latestCountedViewsByCreator(campaignId: string): Promise<Map<string, number>> {
-    const latestPerPlatform = await this.prisma.metricSnapshot.findMany({
-      where: { campaignId },
-      orderBy: { capturedAt: 'desc' },
-      distinct: ['creatorUserId', 'platform'],
-      select: { creatorUserId: true, views: true, countedViews: true },
-    });
+    const latestPerPlatform = await this.latestPosts({ campaignId });
     const counted = new Map<string, number>();
     for (const snapshot of latestPerPlatform) {
       counted.set(
@@ -384,12 +415,7 @@ export class MetricService implements OnModuleInit {
     creatorUserId: string,
   ): Promise<Map<string, CampaignViewTotals>> {
     const [latestPerPlatform, tracked] = await Promise.all([
-      this.prisma.metricSnapshot.findMany({
-        where: { creatorUserId },
-        orderBy: { capturedAt: 'desc' },
-        distinct: ['campaignId', 'platform'],
-        select: { campaignId: true, views: true, countedViews: true },
-      }),
+      this.latestPosts({ creatorUserId }),
       this.prisma.trackedPost.findMany({ where: { creatorUserId } }),
     ]);
     const totals = new Map<string, CampaignViewTotals>();
@@ -425,6 +451,30 @@ export function assertManualEntryAllowed(contentType: CampaignContentType): void
       'Clipping campaigns only count views read from the platform; they cannot be entered by hand.',
     );
   }
+}
+
+/**
+ * Given readings newest first, keeps each post's latest. A reading with no submission (typed
+ * in before tracking) stands for the creator's posts on that platform only while it is the
+ * newest one there, so the same views are never counted twice.
+ */
+function onePerPost<
+  T extends {
+    campaignId: string;
+    creatorUserId: string;
+    submissionId: string | null;
+    platform: SocialPlatform;
+  },
+>(readings: T[]): T[] {
+  const untrackedWins = new Map<string, boolean>();
+  return readings.filter((reading) => {
+    const key = `${reading.campaignId}:${reading.creatorUserId}:${reading.platform}`;
+    if (!untrackedWins.has(key)) {
+      untrackedWins.set(key, reading.submissionId === null);
+      return true;
+    }
+    return !untrackedWins.get(key) && reading.submissionId !== null;
+  });
 }
 
 /** Readings from before counted views existed count in full. */

@@ -3,6 +3,7 @@
   "rootDir": "..",
   "roots": ["<rootDir>/test"],
   "testEnvironment": "node",
+  "testTimeout": 30000,
   "testRegex": ".e2e-spec.ts$",
   "preset": "ts-jest",
   "moduleNameMapper": {

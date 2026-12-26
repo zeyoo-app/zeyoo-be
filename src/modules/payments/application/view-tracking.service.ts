@@ -133,6 +133,18 @@ export class ViewTrackingService {
     }
   }
 
+  /** One read of every approved post now, e.g. the last read before a challenge is judged. */
+  readCampaignNow(campaignId: string): Promise<TrackingResult> {
+    return this.refreshCampaign(campaignId);
+  }
+
+  /** One read of an approved submission on the platform's own behalf. */
+  async readSubmissionNow(submissionId: string): Promise<TrackingResult> {
+    return {
+      results: await this.pullFromPlatform(await this.submissions.withLatestLink(submissionId)),
+    };
+  }
+
   /** Reads every approved post on the campaign, or with `dueAt` only those due by then. */
   private async refreshCampaign(campaignId: string, dueAt?: Date): Promise<TrackingResult> {
     const approved = await this.submissions.approvedWithLatestLink(campaignId);
@@ -150,6 +162,7 @@ export class ViewTrackingService {
     const latest = await this.metrics.latestByPlatformForCreator(
       submission.campaignId,
       submission.creatorUserId,
+      submissionId,
     );
     // An upload has no posts; any views a brand entered for it are still shown.
     const posts =

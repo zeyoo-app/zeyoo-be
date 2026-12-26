@@ -10,6 +10,7 @@ import { AppPaths } from '@platform/links';
 import { OrganizationService, UserService } from '@modules/iam/iam.public';
 import { CreatorProfileService, CreatorSummary } from '@modules/creators/creators.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
+import { visibleInvitation } from '../domain/head-start';
 
 export type InvitationWithCreator = CampaignInvitation & {
   creator: Pick<CreatorSummary, 'displayName' | 'username' | 'avatarUrl'> | null;
@@ -113,6 +114,7 @@ export class InvitationService {
       where: {
         creatorUserId,
         status: 'PENDING',
+        ...visibleInvitation(),
         campaign: { status: 'PUBLISHED', applications: { none: { creatorUserId } } },
       },
       orderBy: { createdAt: 'desc' },
@@ -152,9 +154,12 @@ export class InvitationService {
   async hasPendingInvitation(campaignId: string, creatorUserId: string): Promise<boolean> {
     const invitation = await this.prisma.campaignInvitation.findUnique({
       where: { campaignId_creatorUserId: { campaignId, creatorUserId } },
-      select: { status: true },
+      select: { status: true, visibleFrom: true },
     });
-    return invitation?.status === 'PENDING';
+    return (
+      invitation?.status === 'PENDING' &&
+      (!invitation.visibleFrom || invitation.visibleFrom <= new Date())
+    );
   }
 
   // Called when a creator accepts an invitation by applying; idempotent.

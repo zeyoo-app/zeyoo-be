@@ -48,5 +48,6 @@ import { AiSettingsService } from './services/ai-settings.service';
     AiSettingsService,
     AiAssistantService,
   ],
+  exports: [AiAssistantService],
 })
 export class AiModule {}

@@ -6,7 +6,7 @@ import { FetchFn, fetchJson, toCount } from './fetch-json';
 const TWEETS_ENDPOINT = 'https://api.x.com/2/tweets';
 
 interface XTweetsResponse {
-  data?: { public_metrics?: Record<string, number | undefined> }[];
+  data?: { text?: string; public_metrics?: Record<string, number | undefined> }[];
   errors?: unknown[];
 }
 
@@ -34,7 +34,8 @@ export class XMetricsAdapter implements PlatformMetricsAdapter {
     const body = await fetchJson<XTweetsResponse>(this.fetchFn, `${TWEETS_ENDPOINT}?${query}`, {
       headers: { Authorization: `Bearer ${this.bearerToken ?? ''}` },
     });
-    const metrics = body.data?.[0]?.public_metrics;
+    const tweet = body.data?.[0];
+    const metrics = tweet?.public_metrics;
     if (!metrics) {
       throw new MetricsUnavailableError('POST_NOT_FOUND', 'The X post was not found.');
     }
@@ -48,6 +49,7 @@ export class XMetricsAdapter implements PlatformMetricsAdapter {
       comments: toCount(metrics.reply_count),
       shares: sumKnown(toCount(metrics.retweet_count), toCount(metrics.quote_count)),
       capturedAt: new Date(),
+      caption: tweet?.text ?? null,
     };
   }
 }

@@ -19,7 +19,14 @@ import {
   toStoreLocation,
   type StoreLocation,
 } from '@modules/iam/iam.public';
-import { CreateCampaignDto, UpdateCampaignDto } from '../dto/campaign.dto';
+import {
+  ClipTerms,
+  clipTermsProblem,
+  DEFAULT_MIN_VIEWS_PER_CLIP,
+  isClipProgramme,
+} from '../domain/clip-programme';
+import { CLIP_TERMS, CreateCampaignDto, UpdateCampaignDto } from '../dto/campaign.dto';
+import { visibleInvitation } from '../domain/head-start';
 import { CategoryService } from './category.service';
 
 /** What a brand may still change once creators can see and join the campaign. */
@@ -35,12 +42,25 @@ const LIVE_EDITABLE = new Set([
   'coverImageUrl',
   'categoryId',
   'endDate',
+  'autoApproveClips',
 ]);
+
+/** What a clip's caption must carry; clips already posted would stop earning if it changed. */
+const CLIP_CAPTION_TERMS = new Set(['hashtags', 'mentions']);
 
 /** What may change on a live Perk campaign's perk: only more of it can be offered. */
 const LIVE_EDITABLE_PERK = new Set(['quantity']);
 
 const CASH_TERMS = ['currencyCode', 'budgetAmount', 'rewardType', 'rewardAmount'] as const;
+
+const NO_CLIP_TERMS = {
+  minViewsPerClip: null,
+  maxRewardPerClipAmount: null,
+  requiredCaption: null,
+  autoApproveClips: false,
+  postingOpensAt: null,
+  postingClosesAt: null,
+} as const;
 
 /** Statuses in which creators can see the campaign and its terms are fixed. */
 const LIVE_STATUSES = new Set(['PUBLISHED', 'PAUSED']);
@@ -143,6 +163,21 @@ export class CampaignService {
     const { perk, startDate = new Date(), ...fields } = dto;
     this.assertSchedule(startDate, dto.endDate);
     const platforms = [...new Set(dto.platforms ?? (dto.platform ? [dto.platform] : []))];
+    this.assertClipTerms(
+      {
+        contentType: dto.contentType,
+        rewardType: dto.rewardType ?? null,
+        platforms,
+        budgetAmount: dto.budgetAmount ?? null,
+        maxRewardPerCreatorAmount: dto.maxRewardPerCreatorAmount ?? null,
+        maxRewardPerClipAmount: dto.maxRewardPerClipAmount ?? null,
+        startDate,
+        endDate: dto.endDate,
+        postingOpensAt: dto.postingOpensAt ?? null,
+        postingClosesAt: dto.postingClosesAt ?? null,
+      },
+      dto,
+    );
     return this.prisma.campaign.create({
       data: {
         ...fields,
@@ -152,6 +187,9 @@ export class CampaignService {
           dto.kind === 'PERK'
             ? (dto.currencyCode ?? PERK_CURRENCY)
             : this.currencies.resolve(dto.currencyCode),
+        ...(dto.contentType === 'CLIPPING'
+          ? { minViewsPerClip: dto.minViewsPerClip ?? DEFAULT_MIN_VIEWS_PER_CLIP }
+          : {}),
         platform: platforms[0],
         platforms,
         organizationId,
@@ -214,6 +252,7 @@ export class CampaignService {
       this.currencies.resolve(dto.currencyCode);
     }
     this.assertEditable(campaign, dto);
+    const clipChange = this.clipTermsAfter(campaign, dto);
     await this.ensureCategoryExists(dto.categoryId);
     const endDate = dto.endDate ?? campaign.endDate;
     this.assertSchedule(dto.startDate ?? campaign.startDate, endDate);
@@ -231,6 +270,7 @@ export class CampaignService {
       where: { id: campaign.id },
       data: {
         ...fields,
+        ...clipChange,
         ...(platforms ? { platform: platforms[0], platforms } : {}),
         ...(perk && campaign.perk ? { perk: { update: perk } } : {}),
       },
@@ -247,6 +287,7 @@ export class CampaignService {
     const campaign = await this.loadManageable(campaignId, requesterId);
     this.assertDraft(campaign);
     await this.assertPlacesForLocalOnly(campaign);
+    await this.assertSourcesReady(campaign);
     if (campaign.kind === 'CASH') {
       await this.assertFunded(campaign);
     } else {
@@ -399,7 +440,7 @@ export class CampaignService {
         ...(options.kind === 'ALL' ? {} : { kind: options.kind }),
         OR: [
           { visibility: 'PUBLIC' },
-          { invitations: { some: { creatorUserId, status: 'PENDING' } } },
+          { invitations: { some: { creatorUserId, status: 'PENDING', ...visibleInvitation() } } },
         ],
       },
       orderBy: { publishedAt: 'desc' },
@@ -461,7 +502,6 @@ export class CampaignService {
     return count === 1;
   }
 
-  /** Gives a spot back to a Perk campaign, inside the caller's transaction. */
   /**
    * Raises or lowers a Cash campaign's budget inside the caller's transaction (payments'
    * budget reallocation). Refuses, rather than going below zero.
@@ -484,6 +524,32 @@ export class CampaignService {
     }
   }
 
+  /**
+   * Sets the prize money of the campaign's challenge (null = no challenge), paid in with
+   * the budget. Only before the campaign is paid for, so the amount due never moves under
+   * a payment. For the gamification module, which owns the challenge itself.
+   */
+  async setPrizePool(
+    tx: Prisma.TransactionClient,
+    campaignId: string,
+    prizePoolMinor: number | null,
+  ): Promise<void> {
+    const paid = await tx.campaignFunding.count({ where: { campaignId, status: 'SUCCEEDED' } });
+    if (paid > 0) {
+      throw new ConflictException('This campaign is already paid for; its challenge is fixed.');
+    }
+    const changed = await tx.campaign.updateMany({
+      where: { id: campaignId, kind: 'CASH', status: 'DRAFT' },
+      data: { prizePoolAmount: prizePoolMinor },
+    });
+    if (changed.count === 0) {
+      throw new ConflictException(
+        'A challenge can only change while its Cash campaign is a draft.',
+      );
+    }
+  }
+
+  /** Gives a spot back to a Perk campaign, inside the caller's transaction. */
   async releaseSpot(tx: Prisma.TransactionClient, campaignId: string): Promise<void> {
     await tx.campaignPerk.updateMany({
       where: { campaignId, reservedCount: { gt: 0 } },
@@ -586,7 +652,7 @@ export class CampaignService {
       (key) =>
         dto[key as keyof UpdateCampaignDto] !== undefined &&
         key !== 'perk' &&
-        !LIVE_EDITABLE.has(key),
+        (!LIVE_EDITABLE.has(key) || (isClipProgramme(campaign) && CLIP_CAPTION_TERMS.has(key))),
     );
     if (dto.perk) {
       for (const [key, value] of Object.entries(dto.perk)) {
@@ -628,6 +694,63 @@ export class CampaignService {
     }
     if (dto.contentType && dto.contentType !== 'UGC') {
       throw new BadRequestException('Perk campaigns are UGC only.');
+    }
+  }
+
+  /** Clip terms belong to Clipping campaigns only, and must work together. */
+  private assertClipTerms(terms: ClipTerms, dto: Partial<UpdateCampaignDto>): void {
+    if (terms.contentType !== 'CLIPPING') {
+      const given = CLIP_TERMS.filter((field) => dto[field] != null && dto[field] !== false);
+      if (given.length > 0) {
+        throw new BadRequestException(
+          `Only Clipping campaigns have clip terms (${given.join(', ')}).`,
+        );
+      }
+      return;
+    }
+    const problem = clipTermsProblem(terms);
+    if (problem) throw new BadRequestException(problem);
+  }
+
+  /** Checks the clip terms an edit leads to; switching to or from Clipping sets or clears them. */
+  private clipTermsAfter(
+    campaign: Campaign,
+    dto: UpdateCampaignDto,
+  ): Partial<typeof NO_CLIP_TERMS> | { minViewsPerClip: number } {
+    const given = Object.fromEntries(
+      Object.entries(dto).filter(([field, value]) => field !== 'perk' && value !== undefined),
+    );
+    const platforms = dto.platforms ?? (dto.platform ? [dto.platform] : campaign.platforms);
+    const after = { ...campaign, ...given, platforms } as Campaign;
+    if (after.contentType !== 'CLIPPING') {
+      this.assertClipTerms(after, dto);
+      return campaign.contentType === 'CLIPPING' ? NO_CLIP_TERMS : {};
+    }
+    // A live campaign's terms are already fixed; one from before clip terms has none.
+    if (campaign.status !== 'DRAFT') return {};
+    this.assertClipTerms(after, dto);
+    return { minViewsPerClip: after.minViewsPerClip ?? DEFAULT_MIN_VIEWS_PER_CLIP };
+  }
+
+  /** Clippers need something to cut from. */
+  private async assertSourcesReady(campaign: Campaign): Promise<void> {
+    if (campaign.contentType !== 'CLIPPING') return;
+    const usable = await this.prisma.campaignSource.count({
+      where: {
+        campaignId: campaign.id,
+        removedAt: null,
+        OR: [
+          { asset: { status: 'READY', blockedAt: null } },
+          { assetId: null, externalUrl: { not: null } },
+        ],
+      },
+    });
+    if (usable === 0) {
+      throw new ConflictException({
+        statusCode: HttpStatus.CONFLICT,
+        code: 'CLIP_SOURCES_REQUIRED',
+        message: 'Add at least one source video before publishing a Clipping campaign.',
+      });
     }
   }
 
@@ -675,7 +798,7 @@ export class CampaignService {
   private async assertFunded(campaign: Campaign): Promise<void> {
     const [funded, refunded] = await Promise.all([
       this.prisma.campaignFunding.aggregate({
-        _sum: { amount: true },
+        _sum: { amount: true, prizePoolAmount: true },
         where: { campaignId: campaign.id, status: 'SUCCEEDED' },
       }),
       this.prisma.campaignRefund.aggregate({
@@ -694,6 +817,11 @@ export class CampaignService {
           : { statusCode: HttpStatus.CONFLICT, code: 'CAMPAIGN_NOT_FUNDED', message },
       );
     }
+    if ((funded._sum.prizePoolAmount ?? 0) < (campaign.prizePoolAmount ?? 0)) {
+      throw new ConflictException(
+        "The challenge's prize pool is not paid yet. Remove the challenge or pay for it before publishing.",
+      );
+    }
   }
 
   private assertSchedule(startDate: Date, endDate: Date): void {
@@ -707,7 +835,7 @@ export class CampaignService {
       return false;
     }
     const invitation = await this.prisma.campaignInvitation.findFirst({
-      where: { campaignId: campaign.id, creatorUserId, status: 'PENDING' },
+      where: { campaignId: campaign.id, creatorUserId, status: 'PENDING', ...visibleInvitation() },
       select: { id: true },
     });
     return invitation !== null;

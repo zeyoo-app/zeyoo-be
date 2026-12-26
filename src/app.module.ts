@@ -14,10 +14,12 @@ import { AiModule } from '@modules/ai/ai.public';
 import { AnalyticsModule } from '@modules/analytics/analytics.public';
 import { ApplicationsModule } from '@modules/applications/applications.public';
 import { BillingModule } from '@modules/billing/billing.public';
+import { ClippingModule } from '@modules/clipping/clipping.public';
 import { CampaignsModule } from '@modules/campaigns/campaigns.public';
 import { CreatorsModule } from '@modules/creators/creators.public';
 import { DisputesModule } from '@modules/disputes/disputes.public';
 import { FraudModule } from '@modules/fraud/fraud.public';
+import { GamificationModule } from '@modules/gamification/gamification.public';
 import { IamModule } from '@modules/iam/iam.public';
 import { MediaModule } from '@modules/media/media.public';
 import { NearbyModule } from '@modules/nearby/nearby.public';
@@ -47,6 +49,8 @@ import { SubmissionsModule } from '@modules/submissions/submissions.public';
     PaymentsModule,
     PerksModule,
     NearbyModule,
+    ClippingModule,
+    GamificationModule,
     AccountModule,
     BillingModule,
     NotificationsModule,

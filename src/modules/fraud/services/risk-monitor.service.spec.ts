@@ -42,7 +42,7 @@ function build({
   const latest = { ...readings.at(-1), submissionId, platform: 'TIKTOK' };
   const metrics = {
     onRecorded: jest.fn(),
-    latestByPlatformForCreator: jest.fn().mockResolvedValue(new Map([['TIKTOK', latest]])),
+    latestPosts: jest.fn().mockResolvedValue([latest]),
     readingsForPost: jest.fn().mockResolvedValue(readings),
   };
   const notifications = { notify: jest.fn().mockResolvedValue(undefined) };

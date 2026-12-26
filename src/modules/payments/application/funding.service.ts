@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Campaign } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { CurrencyPolicy } from '@platform/currency';
 import { PrismaService } from '@platform/database/prisma.service';
@@ -16,7 +17,9 @@ import { LedgerService } from './ledger.service';
 export interface FundingStatus {
   fundingId: string;
   amountMinor: number;
-  /** Platform fee paid on top of the budget. */
+  /** Prize money for the campaign's challenge, paid with the budget; 0 without one. */
+  prizePoolMinor: number;
+  /** Platform fee paid on top of the budget and the prize pool. */
   feeMinor: number;
   currencyCode: string;
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
@@ -24,10 +27,12 @@ export interface FundingStatus {
 
 export interface FundingQuote {
   budgetMinor: number;
-  /** Zeyoo's fee on the budget. */
+  /** Prize money for the campaign's challenge; 0 without one. */
+  prizePoolMinor: number;
+  /** Zeyoo's fee on the budget and the prize pool. */
   feeMinor: number;
   feeBps: number;
-  /** Budget plus fee: what the company pays. */
+  /** Budget, prize pool and fee: what the company pays. */
   totalMinor: number;
   currencyCode: string;
 }
@@ -67,13 +72,15 @@ export class FundingService {
     this.assertCurrencyAccepted(campaign.currencyCode);
 
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
-    const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
+    const prizePoolMinor = await this.prizePoolDueMinor(campaign);
+    const feeMinor = EntitlementsService.feeMinor(amountMinor + prizePoolMinor, plan.cashFeeBps);
 
     const bypassStripe = this.config.get('PAYMENTS_BYPASS_STRIPE', { infer: true });
     const checkout = bypassStripe
       ? { reference: `bypass_${randomUUID()}`, url: null }
       : await this.gateway.createFundingCheckout({
           amountMinor,
+          prizePoolMinor,
           feeMinor,
           feeLabel: `Zeyoo fee (${plan.cashFeeBps / 100}%)`,
           currencyCode: campaign.currencyCode,
@@ -87,6 +94,7 @@ export class FundingService {
         campaignId,
         organizationId: campaign.organizationId,
         amount: amountMinor,
+        prizePoolAmount: prizePoolMinor,
         feeAmount: feeMinor,
         currencyCode: campaign.currencyCode,
         stripePaymentIntentId: checkout.reference,
@@ -100,6 +108,7 @@ export class FundingService {
       fundingId: funding.id,
       checkoutUrl: checkout.url,
       amountMinor,
+      prizePoolMinor,
       feeMinor,
       currencyCode: campaign.currencyCode,
       status: bypassStripe ? 'SUCCEEDED' : 'PENDING',
@@ -125,11 +134,13 @@ export class FundingService {
     this.assertCurrencyAccepted(campaign.currencyCode);
     const currency = campaign.currencyCode;
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
-    const feeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
 
     return this.walletLock.run(campaign.organizationId, async () => {
+      const prizePoolMinor = await this.prizePoolDueMinor(campaign);
+      const feeMinor = EntitlementsService.feeMinor(amountMinor + prizePoolMinor, plan.cashFeeBps);
+      const budgetFeeMinor = EntitlementsService.feeMinor(amountMinor, plan.cashFeeBps);
       const balance = await this.ledger.walletBalanceMinor(campaign.organizationId, currency);
-      if (balance < amountMinor + feeMinor) {
+      if (balance < amountMinor + prizePoolMinor + feeMinor) {
         throw new ConflictException(
           'Your wallet balance does not cover this budget and the Zeyoo fee. Add funds or pay by card.',
         );
@@ -139,6 +150,7 @@ export class FundingService {
           campaignId,
           organizationId: campaign.organizationId,
           amount: amountMinor,
+          prizePoolAmount: prizePoolMinor,
           feeAmount: feeMinor,
           currencyCode: currency,
           status: 'SUCCEEDED',
@@ -149,13 +161,23 @@ export class FundingService {
       await this.ledger.recordWalletFunding(
         campaign.organizationId,
         Money.of(amountMinor, currency),
-        Money.of(feeMinor, currency),
+        Money.of(budgetFeeMinor, currency),
         funding.id,
       );
+      if (prizePoolMinor > 0) {
+        await this.ledger.recordPrizePoolFromWallet(
+          campaign.organizationId,
+          campaignId,
+          Money.of(prizePoolMinor, currency),
+          Money.of(feeMinor - budgetFeeMinor, currency),
+          funding.id,
+        );
+      }
       return {
         fundingId: funding.id,
         checkoutUrl: null,
         amountMinor,
+        prizePoolMinor,
         feeMinor,
         currencyCode: currency,
         status: 'SUCCEEDED' as const,
@@ -173,12 +195,14 @@ export class FundingService {
     assertCashCampaign(campaign.kind);
     const plan = await this.entitlements.forOrganization(campaign.organizationId);
     const budgetMinor = campaign.budgetAmount ?? 0;
-    const feeMinor = EntitlementsService.feeMinor(budgetMinor, plan.cashFeeBps);
+    const prizePoolMinor = await this.prizePoolDueMinor(campaign);
+    const feeMinor = EntitlementsService.feeMinor(budgetMinor + prizePoolMinor, plan.cashFeeBps);
     return {
       budgetMinor,
+      prizePoolMinor,
       feeMinor,
       feeBps: plan.cashFeeBps,
-      totalMinor: budgetMinor + feeMinor,
+      totalMinor: budgetMinor + prizePoolMinor + feeMinor,
       currencyCode: campaign.currencyCode,
     };
   }
@@ -194,6 +218,7 @@ export class FundingService {
       ? {
           fundingId: latest.id,
           amountMinor: latest.amount,
+          prizePoolMinor: latest.prizePoolAmount,
           feeMinor: latest.feeAmount,
           currencyCode: latest.currencyCode,
           status: latest.status,
@@ -217,6 +242,13 @@ export class FundingService {
       Money.of(funding.amount, funding.currencyCode),
       funding.id,
     );
+    if (funding.prizePoolAmount > 0) {
+      await this.ledger.recordPrizePoolByCard(
+        funding.campaignId,
+        Money.of(funding.prizePoolAmount, funding.currencyCode),
+        funding.id,
+      );
+    }
   }
 
   async markFailed(reference: string): Promise<void> {
@@ -239,6 +271,16 @@ export class FundingService {
       }),
     ]);
     return (funded._sum.amount ?? 0) - (refunded._sum.amount ?? 0);
+  }
+
+  /** Prize money the campaign's challenge still needs paid in. */
+  private async prizePoolDueMinor(campaign: Campaign): Promise<number> {
+    if (!campaign.prizePoolAmount) return 0;
+    const paid = await this.prisma.campaignFunding.aggregate({
+      _sum: { prizePoolAmount: true },
+      where: { campaignId: campaign.id, status: 'SUCCEEDED' },
+    });
+    return Math.max(0, campaign.prizePoolAmount - (paid._sum.prizePoolAmount ?? 0));
   }
 
   /** A campaign in a currency Zeyoo no longer works in cannot take new money. */

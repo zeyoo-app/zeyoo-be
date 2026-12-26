@@ -125,7 +125,7 @@ describe('Perks (e2e)', () => {
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(new ZodValidationPipe());
     app.useGlobalFilters(new AllExceptionsFilter());
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
     participations = app.get(ParticipationService);
     http = () => request(app.getHttpServer()) as unknown as request.SuperTest<request.Test>;
@@ -509,6 +509,7 @@ describe('Perks (e2e)', () => {
       .expect(200);
     expect(quote.body).toEqual({
       budgetMinor: 50_000,
+      prizePoolMinor: 0,
       feeMinor: 2_500,
       feeBps: 500,
       totalMinor: 52_500,

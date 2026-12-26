@@ -14,6 +14,11 @@ function build(unspent: number): {
   const handler = new CampaignCloseHandler(
     { onClosed: jest.fn() } as never,
     { refundableMinor: jest.fn().mockResolvedValue(unspent), refundUnspent } as never,
+    {
+      settleClosingClips: async () => {
+        calls.push('settle clips');
+      },
+    } as never,
     new CurrencyPolicy(['USD']) as never,
   );
   return { handler, calls, refundUnspent };
@@ -23,12 +28,12 @@ const campaign = (currencyCode: string): Campaign =>
   ({ id: 'c1', kind: 'CASH', currencyCode }) as Campaign;
 
 describe('CampaignCloseHandler', () => {
-  it('returns the unpaid rest of a USD budget to the wallet, paying nobody on its own', async () => {
+  it('settles clips, then returns the unpaid rest of a USD budget to the wallet', async () => {
     const { handler, calls, refundUnspent } = build(15_000);
 
     await handler.returnUnspent(campaign('USD'), 'brand-user');
 
-    expect(calls).toEqual(['return']);
+    expect(calls).toEqual(['settle clips', 'return']);
     expect(refundUnspent).toHaveBeenCalledWith('c1', 'brand-user');
   });
 

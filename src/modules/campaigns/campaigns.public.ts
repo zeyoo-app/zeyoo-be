@@ -9,6 +9,7 @@ export type {
   CampaignWithPerk,
   DiscoverCampaign,
 } from './services/campaign.service';
+export { CLIP_PLATFORMS, isClipProgramme } from './domain/clip-programme';
 export { CategoryService } from './services/category.service';
 export { InvitationService } from './services/invitation.service';
 export { createCampaignSchema, updateCampaignSchema } from './dto/campaign.dto';

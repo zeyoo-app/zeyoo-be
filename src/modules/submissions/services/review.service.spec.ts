@@ -21,6 +21,7 @@ function buildSubmission(status: Submission['status']): Submission {
     id: 'submission-1',
     campaignId: 'campaign-1',
     creatorUserId: 'creator-1',
+    slot: 0,
     status,
     createdAt: new Date(),
     updatedAt: new Date(),

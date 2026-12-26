@@ -1,9 +1,9 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Clip, MediaAsset } from '@prisma/client';
+import { MediaAsset } from '@prisma/client';
 import { CurrentUser, Principal } from '@platform/auth';
-import { CreateClipDto, RegisterAssetDto } from '../dto/media.dto';
-import { MediaAssetWithClips, MediaService } from '../services/media.service';
+import { RegisterAssetDto } from '../dto/media.dto';
+import { MediaService } from '../services/media.service';
 
 @ApiTags('media')
 @ApiBearerAuth()
@@ -23,16 +23,7 @@ export class MediaAssetsController {
   get(
     @CurrentUser() principal: Principal,
     @Param('assetId', ParseUUIDPipe) assetId: string,
-  ): Promise<MediaAssetWithClips> {
+  ): Promise<MediaAsset> {
     return this.media.getOwned(principal.userId, assetId);
-  }
-
-  @Post(':assetId/clips')
-  createClip(
-    @CurrentUser() principal: Principal,
-    @Param('assetId', ParseUUIDPipe) assetId: string,
-    @Body() dto: CreateClipDto,
-  ): Promise<Clip> {
-    return this.media.requestClip(principal.userId, assetId, dto);
   }
 }

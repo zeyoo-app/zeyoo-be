@@ -7,16 +7,6 @@ export const registerAssetSchema = z.object({
   sourceUrl: z.string().url(),
 });
 
-export const createClipSchema = z
-  .object({
-    startSeconds: z.number().int().nonnegative(),
-    endSeconds: z.number().int().positive(),
-  })
-  .refine((value) => value.endSeconds > value.startSeconds, {
-    message: 'endSeconds must be after startSeconds.',
-    path: ['endSeconds'],
-  });
-
 export const VIDEO_CONTENT_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'] as const;
 
 export const startVideoUploadSchema = z.object({
@@ -24,12 +14,13 @@ export const startVideoUploadSchema = z.object({
     errorMap: () => ({ message: 'Videos must be MP4, MOV or WebM.' }),
   }),
   size: z.number().int().positive(),
+  // SOURCE is a long video for a Clipping campaign, which may be much larger.
+  purpose: z.enum(['SUBMISSION', 'SOURCE']).default('SUBMISSION'),
 });
 
 export class StartVideoUploadDto extends createZodDto(startVideoUploadSchema) {}
 
 export class RegisterAssetDto extends createZodDto(registerAssetSchema) {}
-export class CreateClipDto extends createZodDto(createClipSchema) {}
 
 /** What the client gets back after an upload: a URL it can persist on a record. */
 export class UploadedImageDto {

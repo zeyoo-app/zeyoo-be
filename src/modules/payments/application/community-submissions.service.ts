@@ -26,11 +26,11 @@ export class CommunitySubmissionsService {
     await this.campaigns.getById(campaignId, requesterId);
     const [approved, readings] = await Promise.all([
       this.submissions.approvedForCommunity(campaignId),
-      this.metrics.latestReadingsByCreator(campaignId),
+      this.metrics.latestViewsBySubmission(campaignId),
     ]);
     return approved.map((submission) => ({
       ...submission,
-      views: readings.get(submission.creatorUserId)?.views ?? 0,
+      views: readings.get(submission.id)?.views ?? 0,
     }));
   }
 }

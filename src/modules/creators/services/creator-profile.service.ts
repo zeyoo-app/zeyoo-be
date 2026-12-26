@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { CreatorProfile, Prisma, SocialAccount, SocialPlatform } from '@prisma/client';
+import { CreatorLevel, CreatorProfile, Prisma, SocialAccount, SocialPlatform } from '@prisma/client';
 import { PrismaService } from '@platform/database/prisma.service';
 import { AppPaths } from '@platform/links';
 import { NotificationService } from '@modules/notifications/notifications.public';
@@ -19,6 +19,15 @@ export interface CreatorTrackRecord {
 /** A creator as brands see them: no staff-only review notes. */
 export type PublicCreatorProfile = Omit<CreatorProfileWithAccounts, 'verificationNote'> & {
   trackRecord: CreatorTrackRecord;
+  /** Earned from verified, approved work; shown to brands from Rising up. */
+  level: CreatorLevel;
+};
+
+/** A creator in the directory. Pro creators and above come first when all else is equal. */
+export type DirectoryCreator = CreatorProfileWithAccounts & {
+  level: CreatorLevel;
+  /** Icon creators, shown in the featured row. */
+  featured: boolean;
 };
 
 export interface CreatorSummary {
@@ -34,6 +43,15 @@ export interface DirectoryFilter {
 }
 
 const CONNECTED_ACCOUNTS = { where: { status: 'CONNECTED' as const } };
+
+/** Only Pro and above move a creator up the directory. */
+const DIRECTORY_RANK: Record<CreatorLevel, number> = {
+  ICON: 3,
+  ELITE: 2,
+  PRO: 1,
+  RISING: 0,
+  STARTER: 0,
+};
 
 const DELETED_DISPLAY_NAME = 'Deleted creator';
 
@@ -173,21 +191,23 @@ export class CreatorProfileService {
     if (!profile) {
       throw new NotFoundException('Creator profile not found.');
     }
-    const [campaignsJoined, approvedSubmissions] = await Promise.all([
+    const [campaignsJoined, approvedSubmissions, levels] = await Promise.all([
       this.prisma.application.count({ where: { creatorUserId, status: 'APPROVED' } }),
       this.prisma.submission.count({ where: { creatorUserId, status: 'APPROVED' } }),
+      this.levelsOf([creatorUserId]),
     ]);
     // The staff note explains a rejected verification to the creator alone.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { verificationNote, ...visible } = profile;
     return {
       ...visible,
+      level: levels.get(creatorUserId) ?? 'STARTER',
       trackRecord: { campaignsJoined, approvedSubmissions, memberSince: profile.createdAt },
     };
   }
 
-  listDirectory(filter: DirectoryFilter): Promise<CreatorProfileWithAccounts[]> {
-    return this.prisma.creatorProfile.findMany({
+  async listDirectory(filter: DirectoryFilter): Promise<DirectoryCreator[]> {
+    const profiles = await this.prisma.creatorProfile.findMany({
       where: {
         verificationStatus: filter.verifiedOnly ? 'VERIFIED' : undefined,
         socialAccounts: filter.platform
@@ -197,6 +217,28 @@ export class CreatorProfileService {
       include: { socialAccounts: CONNECTED_ACCOUNTS },
       orderBy: { displayName: 'asc' },
     });
+    const levels = await this.levelsOf(profiles.map((profile) => profile.userId));
+    const verifiedFirst = (profile: CreatorProfile): number =>
+      profile.verificationStatus === 'VERIFIED' ? 1 : 0;
+    return profiles
+      .map((profile) => {
+        const level = levels.get(profile.userId) ?? 'STARTER';
+        return { ...profile, level, featured: level === 'ICON' };
+      })
+      .sort(
+        (a, b) =>
+          verifiedFirst(b) - verifiedFirst(a) ||
+          DIRECTORY_RANK[b.level] - DIRECTORY_RANK[a.level] ||
+          a.displayName.localeCompare(b.displayName),
+      );
+  }
+
+  private async levelsOf(userIds: string[]): Promise<Map<string, CreatorLevel>> {
+    const standings = await this.prisma.creatorStanding.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true, level: true },
+    });
+    return new Map(standings.map((standing) => [standing.userId, standing.level]));
   }
 
   /** Usernames are unique; report a clash in words instead of a generic "already exists". */

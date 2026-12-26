@@ -28,6 +28,10 @@ model Submission {
 
   status SubmissionStatus @default(PENDING)
 
+  // 0 for the one submission a creator makes to a campaign; clippers submit many clips,
+  // numbered 1, 2, 3…
+  slot Int @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -35,7 +39,7 @@ model Submission {
   revisions SubmissionRevision[]
   reviews   Review[]
 
-  @@unique([campaignId, creatorUserId])
+  @@unique([campaignId, creatorUserId, slot])
   @@index([creatorUserId])
   @@map("submissions")
 }
@@ -81,6 +85,8 @@ model Review {
   reviewerUserId String       @db.Uuid
   decision     ReviewDecision
   note         String?
+  // Approved by the campaign's auto-approve rule rather than a person.
+  automatic    Boolean        @default(false)
   createdAt    DateTime       @default(now())
 
   submission Submission         @relation(fields: [submissionId], references: [id], onDelete: Cascade)

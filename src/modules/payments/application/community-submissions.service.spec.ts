@@ -24,13 +24,13 @@ function setup(canView = true) {
       approvedAt: new Date('2026-11-19'),
     },
   ]);
-  const latestReadingsByCreator = jest
+  const latestViewsBySubmission = jest
     .fn()
-    .mockResolvedValue(new Map([['creator-1', { views: 1200 }]]));
+    .mockResolvedValue(new Map([['s-1', { views: 1200, countedViews: 1200 }]]));
   const service = new CommunitySubmissionsService(
     { getById } as unknown as CampaignService,
     { approvedForCommunity } as unknown as SubmissionService,
-    { latestReadingsByCreator } as unknown as MetricService,
+    { latestViewsBySubmission } as unknown as MetricService,
   );
   return { service, approvedForCommunity };
 }

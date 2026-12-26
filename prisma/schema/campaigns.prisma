@@ -103,6 +103,22 @@ model Campaign {
   rewardAmount              Int? // minor units (per approved item, or per view)
   // Most a single creator can earn from this campaign (minor units); null = no cap beyond the budget.
   maxRewardPerCreatorAmount Int?
+  // Prize money for the campaign's challenge, paid in with the budget (minor units);
+  // null when the campaign has no challenge. The challenge itself is in gamification.
+  prizePoolAmount           Int?
+
+  // Clipping terms; only a CLIPPING campaign paid per view has them.
+  // Counted views a clip needs before it earns.
+  minViewsPerClip        Int?
+  // Most one clip can earn (minor units); null = no cap per clip.
+  maxRewardPerClipAmount Int?
+  // Words every clip's caption must contain, besides the hashtags and mentions.
+  requiredCaption        String?
+  // Approve clips that pass every check without waiting for the brand.
+  autoApproveClips       Boolean   @default(false)
+  // When clips may be posted; null = any time the campaign runs.
+  postingOpensAt         DateTime?
+  postingClosesAt        DateTime?
 
   publishedAt        DateTime?
   // Set when the company asked to publish a Perk campaign and the subscription
@@ -122,6 +138,7 @@ model Campaign {
   places           CampaignPlace[]
   outreachMessages OutreachMessage[]
   creatorTerms     CampaignCreatorTerms[]
+  sources          CampaignSource[]
 
   @@index([organizationId])
   @@index([status, visibility])
@@ -161,6 +178,9 @@ model CampaignInvitation {
   status          InvitationStatus @default(PENDING)
   createdAt       DateTime         @default(now())
   respondedAt     DateTime?
+  // Elite creators see a new private campaign first: until then this invitation is
+  // hidden from the creator and they have not been told about it. Null = visible.
+  visibleFrom     DateTime?
 
   campaign Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   messages OutreachMessage[]

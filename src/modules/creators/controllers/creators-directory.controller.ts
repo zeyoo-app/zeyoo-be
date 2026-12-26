@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { DirectoryQueryDto } from '../dto/directory-query.dto';
 import {
   CreatorProfileService,
-  CreatorProfileWithAccounts,
+  DirectoryCreator,
   PublicCreatorProfile,
 } from '../services/creator-profile.service';
 
@@ -14,7 +14,7 @@ export class CreatorsDirectoryController {
   constructor(private readonly profiles: CreatorProfileService) {}
 
   @Get()
-  list(@Query() query: DirectoryQueryDto): Promise<CreatorProfileWithAccounts[]> {
+  list(@Query() query: DirectoryQueryDto): Promise<DirectoryCreator[]> {
     return this.profiles.listDirectory({
       platform: query.platform,
       verifiedOnly: query.verifiedOnly,

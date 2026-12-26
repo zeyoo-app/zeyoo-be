@@ -16,6 +16,7 @@ import { BudgetTransferService } from './application/budget-transfer.service';
 import { BudgetTransfersController } from './controllers/budget-transfers.controller';
 import { EarningsSettlementService } from './application/earnings-settlement.service';
 import { CampaignCloseHandler } from './application/campaign-close.handler';
+import { PrizePoolService } from './application/prize-pool.service';
 import { RefundService } from './application/refund.service';
 import { TopUpService } from './application/top-up.service';
 import { ViewSyncScheduler } from './application/view-sync.scheduler';
@@ -77,6 +78,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     FundingService,
     EarningsSettlementService,
     RefundService,
+    PrizePoolService,
     TopUpService,
     CampaignCloseHandler,
     ViewTrackingService,
@@ -97,6 +99,7 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     },
   ],
   exports: [
+    ApprovalPayoutService,
     LedgerService,
     FundingService,
     WalletService,
@@ -104,6 +107,8 @@ import { StripePaymentGateway } from './infrastructure/stripe-payment-gateway';
     EarningsSettlementService,
     RefundService,
     KycService,
+    PrizePoolService,
+    ViewTrackingService,
   ],
 })
 export class PaymentsModule {}
