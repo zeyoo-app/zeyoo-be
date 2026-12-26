@@ -16,6 +16,13 @@ const rangeKmSchema = z.coerce
     message: `Must be one of ${NEARBY_RANGES_KM.join(', ')} km.`,
   });
 
+const placeIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{10,512}$/, 'Not a place id.');
+
+const searchSessionSchema = z.string().uuid();
+
 const radiusMetersSchema = z
   .number()
   .int()
@@ -24,7 +31,8 @@ const radiusMetersSchema = z
   });
 
 /**
- * Shares the creator's coarse location: a geohash from the device, or a home city.
+ * Shares the creator's coarse location: a geohash from the device, or a home city or
+ * district.
  * `mocked` is the app's report that Android flagged the fix as coming from a mock
  * location provider; such a location is refused.
  */
@@ -37,6 +45,10 @@ export const setLocationSchema = z
     mocked: z.boolean().optional(),
     /** With source CITY: an id from GET /nearby/cities. */
     cityId: z.string().trim().min(1).max(64).optional(),
+    /** With source CITY, instead of cityId: a placeId from GET /nearby/areas. */
+    placeId: placeIdSchema.optional(),
+    /** The `session` used to search for that place. */
+    session: searchSessionSchema.optional(),
     rangeKm: rangeKmSchema.optional(),
     alertsEnabled: z.boolean().optional(),
   })
@@ -44,10 +56,14 @@ export const setLocationSchema = z
     message: 'A device location needs its geohash.',
     path: ['geohash'],
   })
-  .refine((value) => value.source !== 'CITY' || value.cityId !== undefined, {
-    message: 'Choose a city.',
-    path: ['cityId'],
-  });
+  .refine(
+    (value) =>
+      value.source !== 'CITY' || (value.cityId === undefined) !== (value.placeId === undefined),
+    {
+      message: 'Choose a city or district.',
+      path: ['cityId'],
+    },
+  );
 
 export const updateLocationSettingsSchema = z
   .object({
@@ -62,6 +78,14 @@ export const nearbyQuerySchema = z.object({
   /** Defaults to the range saved with the creator's location. */
   rangeKm: rangeKmSchema.optional(),
   kind: z.enum(['ALL', 'CASH', 'PERK']).default('ALL'),
+});
+
+/** Searches cities and districts by name. */
+export const areaSearchSchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  lang: z.enum(['en', 'ar']).default('en'),
+  /** One UUID per choice, sent with each search and then with PUT /me/location. */
+  session: searchSessionSchema.optional(),
 });
 
 const placeSchema = z.object({
@@ -90,5 +114,6 @@ export const joinCheckSchema = z.object({
 export class SetLocationDto extends createZodDto(setLocationSchema) {}
 export class UpdateLocationSettingsDto extends createZodDto(updateLocationSettingsSchema) {}
 export class NearbyQueryDto extends createZodDto(nearbyQuerySchema) {}
+export class AreaSearchDto extends createZodDto(areaSearchSchema) {}
 export class ReplacePlacesDto extends createZodDto(replacePlacesSchema) {}
 export class JoinCheckDto extends createZodDto(joinCheckSchema) {}

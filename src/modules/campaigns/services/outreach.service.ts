@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -47,8 +48,10 @@ import {
   OutreachLocale,
   OutreachTemplateKey,
   renderBoth,
+  renderTemplate,
   TemplateFields,
 } from '../outreach/outreach-templates';
+import { CampaignService } from './campaign.service';
 import { DeliveryProfile, OutreachPreferenceService } from './outreach-preference.service';
 
 type CampaignWithBrand = Campaign & {
@@ -177,7 +180,7 @@ const THREAD_INCLUDE = {
  * creator's terms on the campaign. Every message and offer is stored.
  */
 @Injectable()
-export class OutreachService {
+export class OutreachService implements OnModuleInit {
   private readonly logger = new Logger(OutreachService.name);
 
   constructor(
@@ -189,7 +192,12 @@ export class OutreachService {
     private readonly preferences: OutreachPreferenceService,
     private readonly mailer: Mailer,
     private readonly config: ConfigService<Env, true>,
+    private readonly campaigns: CampaignService,
   ) {}
+
+  onModuleInit(): void {
+    this.campaigns.onPublished((campaign) => this.tellAgreedCreators(campaign.id));
+  }
 
   // --- Brand side ------------------------------------------------------------------
 
@@ -414,6 +422,51 @@ export class OutreachService {
     };
   }
 
+  // --- Publishing ------------------------------------------------------------------
+
+  /** Tells creators who agreed terms while the campaign was a draft that they can join. */
+  private async tellAgreedCreators(campaignId: string): Promise<void> {
+    const terms = await this.prisma.campaignCreatorTerms.findMany({
+      where: { campaignId },
+      include: { offer: true },
+    });
+    if (terms.length === 0) return;
+    const waiting = await this.prisma.campaignInvitation.findMany({
+      where: {
+        campaignId,
+        status: 'PENDING',
+        creatorUserId: { in: terms.map((row) => row.creatorUserId) },
+      },
+      include: THREAD_INCLUDE,
+    });
+    const profiles = await this.preferences.deliveryProfiles(waiting.map((i) => i.creatorUserId));
+    const offers = new Map(terms.map((row) => [row.creatorUserId, row.offer]));
+    for (const { campaign, creatorUserId } of waiting) {
+      const profile = profiles.get(creatorUserId)!;
+      const { locale } = profile;
+      const fields = this.fieldsFor(
+        campaign,
+        null,
+        offers.get(creatorUserId) ?? null,
+        profile,
+        null,
+      );
+      await this.notifications.notify(
+        {
+          userId: creatorUserId,
+          type: 'OUTREACH_CAMPAIGN_LIVE',
+          title: OUTREACH_TITLES.CAMPAIGN_LIVE[locale],
+          body: renderTemplate('CAMPAIGN_LIVE', locale, fields),
+          link: AppPaths.creatorCampaign(campaignId),
+        },
+        {
+          push: !isQuietHours(new Date(), profile.timeZone),
+          actionLabel: locale === 'ar' ? 'فتح الحملة' : undefined,
+        },
+      );
+    }
+  }
+
   // --- Earnings --------------------------------------------------------------------
 
   /** Each creator's agreed terms on a campaign; creators without any use the standard reward. */
@@ -533,7 +586,8 @@ export class OutreachService {
         });
         await this.recordAndDeliver(tx, invitation, offer, {
           kind: 'OFFER_ACCEPTED',
-          template: 'OFFER_ACCEPTED',
+          template:
+            invitation.campaign.status === 'DRAFT' ? 'OFFER_ACCEPTED_DRAFT' : 'OFFER_ACCEPTED',
           senderUserId: actorUserId,
           senderParty: actor,
           offerId: offer.id,

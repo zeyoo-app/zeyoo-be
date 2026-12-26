@@ -23,6 +23,7 @@ import { encodeGeohash } from '../../src/modules/nearby/domain/geohash';
 import { NearbyService } from '../../src/modules/nearby/nearby.public';
 import { PrismaService } from '../../src/platform/database/prisma.service';
 import { AllExceptionsFilter } from '../../src/platform/http/all-exceptions.filter';
+import { Area, AreaSearch, AreaSuggestion } from '../../src/platform/geo';
 import { Mailer } from '../../src/platform/mail';
 
 const sentCodes = new Map<string, string>();
@@ -32,6 +33,28 @@ const fakeMailer = {
     return Promise.resolve();
   }),
   sendNotification: jest.fn().mockResolvedValue(undefined),
+};
+
+const OLAYA_PLACE_ID = 'ChIJ_e2e_olaya_district';
+// Google, as far as the API can tell. Searching "jeddah" stands in for an outage.
+const fakeAreas: AreaSearch = {
+  enabled: true,
+  suggest: (input: string): Promise<AreaSuggestion[]> =>
+    input === 'jeddah'
+      ? Promise.reject(new Error('Google is down'))
+      : Promise.resolve([{ placeId: OLAYA_PLACE_ID, name: 'Al Olaya', detail: 'Riyadh' }]),
+  resolve: (placeId: string): Promise<Area | null> =>
+    Promise.resolve(
+      placeId === OLAYA_PLACE_ID
+        ? {
+            placeId,
+            nameEn: 'Al Olaya, Riyadh',
+            nameAr: 'العليا، الرياض',
+            countryCode: 'SA',
+            ...OLAYA,
+          }
+        : null,
+    ),
 };
 
 // Two branches in Riyadh's Olaya district, and one in Jeddah (~850 km away).
@@ -107,6 +130,8 @@ describe('Nearby campaigns (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(Mailer)
       .useValue(fakeMailer)
+      .overrideProvider(AreaSearch)
+      .useValue(fakeAreas)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
     app.setGlobalPrefix('v1');
@@ -345,6 +370,64 @@ describe('Nearby campaigns (e2e)', () => {
       .set(auth(riyadhCreator.token))
       .send({ acceptedTerms: true })
       .expect(201);
+  });
+
+  it('searches cities and districts, and measures from the one chosen', async () => {
+    const found = await http()
+      .get('/v1/nearby/areas?q=olaya')
+      .set(auth(riyadhCreator.token))
+      .expect(200);
+    expect(found.body).toEqual({
+      provider: 'GOOGLE',
+      results: [{ cityId: null, placeId: OLAYA_PLACE_ID, name: 'Al Olaya', detail: 'Riyadh' }],
+    });
+    // With Google down, the built-in list answers.
+    const listed = await http()
+      .get('/v1/nearby/areas?q=jeddah&lang=ar')
+      .set(auth(riyadhCreator.token))
+      .expect(200);
+    expect(listed.body).toMatchObject({
+      provider: 'LIST',
+      results: [{ cityId: 'jeddah', placeId: null, name: 'جدة' }],
+    });
+
+    const before = await prisma.creatorLocation.findUniqueOrThrow({
+      where: { userId: riyadhCreator.userId },
+    });
+    const saved = await http()
+      .put('/v1/me/location')
+      .set(auth(riyadhCreator.token))
+      .send({ source: 'CITY', placeId: OLAYA_PLACE_ID })
+      .expect(200);
+    expect(saved.body).toMatchObject({ source: 'CITY', city: { nameEn: 'Al Olaya, Riyadh' } });
+    const feed = await http()
+      .get('/v1/nearby/campaigns?rangeKm=5')
+      .set(auth(riyadhCreator.token))
+      .expect(200);
+    expect(feed.body.city.nameAr).toBe('العليا، الرياض');
+    expect(feed.body.campaigns.length).toBeGreaterThan(0);
+
+    await http()
+      .put('/v1/me/location')
+      .set(auth(riyadhCreator.token))
+      .send({ source: 'CITY', placeId: 'ChIJ_not_an_area' })
+      .expect(404);
+    await http()
+      .put('/v1/me/location')
+      .set(auth(riyadhCreator.token))
+      .send({ source: 'CITY' })
+      .expect(400);
+
+    // Back to the device's cell, which must drop the district's centre.
+    await http()
+      .put('/v1/me/location')
+      .set(auth(riyadhCreator.token))
+      .send({ source: 'DEVICE', geohash: before.geohash5 })
+      .expect(200);
+    const after = await prisma.creatorLocation.findUniqueOrThrow({
+      where: { userId: riyadhCreator.userId },
+    });
+    expect(after).toMatchObject({ lat: null, lng: null, googlePlaceId: null });
   });
 
   it('sends one grouped alert a day to creators who opted in', async () => {

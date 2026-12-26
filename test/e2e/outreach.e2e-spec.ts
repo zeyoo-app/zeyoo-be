@@ -20,6 +20,7 @@ import { Test } from '@nestjs/testing';
 import { ZodValidationPipe } from 'nestjs-zod';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
+import { CampaignService } from '../../src/modules/campaigns/campaigns.public';
 import { EarningsSettlementService } from '../../src/modules/payments/application/earnings-settlement.service';
 import { PrismaService } from '../../src/platform/database/prisma.service';
 import { AllExceptionsFilter } from '../../src/platform/http/all-exceptions.filter';
@@ -375,6 +376,35 @@ describe('Outreach and negotiation (e2e)', () => {
       (await respond(creator.token, creatorPath(final.currentOffer.id), { action: 'DECLINE' }))
         .status,
     ).toBe(409);
+  });
+
+  it('tells a creator who agreed terms on a draft when the campaign goes live', async () => {
+    const accepted = await thread(creators[0].token, `/v1/me/outreach/${invitationId}`);
+    expect(accepted.campaign.status).toBe('DRAFT');
+    expect(accepted.messages.at(-1).bodyEn).toContain('publishes the campaign');
+
+    // Unpaid: the code tells the apps to open the payment step.
+    const unpaid = await http().post(`/v1/campaigns/${campaignId}/publish`).set(auth(brand.token));
+    expect(unpaid.status).toBe(409);
+    expect(unpaid.body.code).toBe('CAMPAIGN_NOT_FUNDED');
+
+    // Funding goes through Stripe, so the budget is marked paid directly.
+    const settle = jest
+      .spyOn(
+        app.get(CampaignService) as unknown as { assertFunded: () => Promise<void> },
+        'assertFunded',
+      )
+      .mockResolvedValue(undefined);
+    await http().post(`/v1/campaigns/${campaignId}/publish`).set(auth(brand.token)).expect(200);
+    settle.mockRestore();
+
+    const live = await prisma.notification.findMany({ where: { type: 'OUTREACH_CAMPAIGN_LIVE' } });
+    const told = live.filter((n) => creators.some((c) => c.userId === n.userId));
+    expect(told.map((n) => n.userId)).toEqual([creators[0].userId]); // only the one who agreed
+    expect(told[0].link).toBe(`/creator/campaigns/${campaignId}`);
+    expect(told[0].body).toContain('أصبحت حملة "Summer Launch"'); // in this creator's language
+    await http().get(`/v1/campaigns/${campaignId}`).set(auth(creators[0].token)).expect(200);
+    await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'DRAFT' } });
   });
 
   it('pays the agreed terms, within the per-creator cap', async () => {

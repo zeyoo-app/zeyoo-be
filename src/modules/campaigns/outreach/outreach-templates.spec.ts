@@ -1,4 +1,5 @@
 import {
+  formatDate,
   formatPlatforms,
   formatTerms,
   OUTREACH_TEMPLATES,
@@ -42,6 +43,14 @@ describe('outreach templates', () => {
     });
     expect(text).not.toMatch(/ {2}/);
     expect(text).toContain('اطّلع على التفاصيل');
+  });
+
+  it('shows the days the brand picked to a creator in the same time zone', () => {
+    // The apps save a campaign from 00:00 to 23:59:59 in the brand's own time zone.
+    const start = new Date('2027-01-01T00:00:00+03:00');
+    const end = new Date('2027-03-01T23:59:59+03:00');
+    expect(formatDate(start, 'en', 'Asia/Riyadh')).toBe('1 Jan 2027');
+    expect(formatDate(end, 'en', 'Asia/Riyadh')).toBe('1 Mar 2027');
   });
 
   it('lists platforms and terms naturally in both languages', () => {

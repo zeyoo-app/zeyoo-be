@@ -32,6 +32,16 @@ export const OUTREACH_TEMPLATES = {
     en: 'You\'re in. {brand_name} and {creator_name} agreed to {final_terms} for "{campaign_title}". The brief and posting dates are on the campaign page.',
     ar: 'تم الاتفاق. اتفقت {brand_name} و{creator_name} على {final_terms} لحملة "{campaign_title}". تجد التفاصيل ومواعيد النشر في صفحة الحملة.',
   },
+  // The campaign is still a draft: the creator can't open it until the brand publishes.
+  OFFER_ACCEPTED_DRAFT: {
+    en: '{brand_name} and {creator_name} agreed to {final_terms} for "{campaign_title}". {creator_name} can join as soon as {brand_name} publishes the campaign.',
+    ar: 'اتفقت {brand_name} و{creator_name} على {final_terms} لحملة "{campaign_title}". يمكن لـ{creator_name} الانضمام فور نشر {brand_name} للحملة.',
+  },
+  // Sent when that campaign is published.
+  CAMPAIGN_LIVE: {
+    en: '"{campaign_title}" by {brand_name} is live. Join it to start posting on the terms you agreed: {final_terms}.',
+    ar: 'أصبحت حملة "{campaign_title}" من {brand_name} متاحة الآن. انضم إليها لتبدأ النشر وفق الشروط المتفق عليها: {final_terms}.',
+  },
   OFFER_DECLINED: {
     en: 'The offer for "{campaign_title}" between {brand_name} and {creator_name} was declined.',
     ar: 'تم رفض العرض الخاص بحملة "{campaign_title}" بين {brand_name} و{creator_name}.',
@@ -58,6 +68,8 @@ export const OUTREACH_TITLES: Record<OutreachTemplateKey, Record<OutreachLocale,
     ar: 'ردّت العلامة التجارية على اقتراحك',
   },
   OFFER_ACCEPTED: { en: 'Offer accepted', ar: 'تم قبول العرض' },
+  OFFER_ACCEPTED_DRAFT: { en: 'Offer accepted', ar: 'تم قبول العرض' },
+  CAMPAIGN_LIVE: { en: 'Your campaign is live', ar: 'حملتك متاحة الآن' },
   OFFER_DECLINED: { en: 'Offer declined', ar: 'تم رفض العرض' },
   OFFER_EXPIRED: { en: 'Offer expired', ar: 'انتهت مدة العرض' },
   EMAIL_INVITE: { en: "You're invited to a campaign", ar: 'أنت مدعو إلى حملة' },

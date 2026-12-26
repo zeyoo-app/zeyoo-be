@@ -5,6 +5,7 @@ import { CampaignService } from '@modules/campaigns/campaigns.public';
 import { OrganizationService } from '@modules/iam/iam.public';
 import { NotificationService } from '@modules/notifications/notifications.public';
 import { encodeGeohash } from '../domain/geohash';
+import { AreaSearchService } from './area-search.service';
 import { MAX_FAILED_CHECKS_PER_DAY, NearbyService } from './nearby.service';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the mocks' shape is the point
@@ -40,18 +41,57 @@ function setup(campaign: { id: string; localOnly: boolean } = { id: 'c-1', local
     getById: jest.fn().mockResolvedValue(campaign),
   } as unknown as CampaignService;
   const notifications = { notify: jest.fn().mockResolvedValue(undefined) };
+  const areas = { resolve: jest.fn() };
   const service = new NearbyService(
     prisma as unknown as PrismaService,
     campaigns,
     {} as OrganizationService,
     notifications as unknown as NotificationService,
+    areas as unknown as AreaSearchService,
   );
-  return { service, prisma, notifications };
+  return { service, prisma, notifications, areas };
 }
 
 const RIYADH = encodeGeohash(24.7136, 46.6753);
 
 describe('NearbyService.setMyLocation', () => {
+  it("keeps a chosen district's own centre and names", async () => {
+    const { service, prisma, areas } = setup();
+    areas.resolve.mockResolvedValue({
+      placeId: 'ChIJolaya0001',
+      nameEn: 'Al Olaya, Riyadh',
+      nameAr: 'العليا، الرياض',
+      countryCode: 'SA',
+      lat: 24.6951,
+      lng: 46.6853,
+    });
+
+    const view = await service.setMyLocation('u-1', { source: 'CITY', placeId: 'ChIJolaya0001' });
+
+    expect(prisma.creatorLocation.upsert.mock.calls[0][0].create).toMatchObject({
+      cityId: null,
+      googlePlaceId: 'ChIJolaya0001',
+      lat: 24.6951,
+      lng: 46.6853,
+      geohash5: encodeGeohash(24.6951, 46.6853),
+    });
+    expect(view.city).toMatchObject({ id: 'ChIJolaya0001', nameEn: 'Al Olaya, Riyadh' });
+  });
+
+  it('clears a previously chosen area when the device shares its cell', async () => {
+    const { service, prisma } = setup();
+
+    await service.setMyLocation('u-1', { source: 'DEVICE', geohash: RIYADH });
+
+    expect(prisma.creatorLocation.upsert.mock.calls[0][0].update).toMatchObject({
+      cityId: null,
+      lat: null,
+      lng: null,
+      googlePlaceId: null,
+      areaNameEn: null,
+    });
+  });
+
   it('stores only the 5-character cell of a device location', async () => {
     const { service, prisma } = setup();
 

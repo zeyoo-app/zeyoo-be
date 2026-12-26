@@ -119,7 +119,8 @@ export const envSchema = z.object({
   // signs the OAuth state. Without it, account connection is disabled.
   SOCIAL_TOKEN_ENCRYPTION_KEY: z.string().optional(),
   // Geocodes company store addresses for Perk campaigns ("Nearest to me"). Without it
-  // the client must send the store's coordinates (e.g. a pin dropped on a map).
+  // the client must send the store's coordinates (e.g. a pin dropped on a map). Also
+  // powers the city and district search in Nearby (Places API, New).
   GOOGLE_MAPS_API_KEY: z.string().optional(),
 
   // Withdrawal tiers (KYC). Placeholder amounts for the Client to set, all in whole SAR.

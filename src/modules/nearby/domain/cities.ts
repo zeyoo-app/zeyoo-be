@@ -184,6 +184,26 @@ export const CITIES: readonly City[] = [
 
 const BY_ID = new Map(CITIES.map((city) => [city.id, city]));
 
+/** Listed cities whose English or Arabic name contains the text. */
+export function searchCities(text: string): City[] {
+  const wanted = normalise(text);
+  if (!wanted) return [];
+  return CITIES.filter((city) =>
+    [city.nameEn, city.nameAr].some((name) => normalise(name).includes(wanted)),
+  );
+}
+
+// Accents, Arabic diacritics and the common spellings of alef and taa marbuta.
+function normalise(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[\u0622\u0623\u0625]/g, '\u0627')
+    .replace(/\u0629/g, '\u0647')
+    .trim()
+    .toLowerCase();
+}
+
 export function findCity(id: string): City | undefined {
   return BY_ID.get(id);
 }
