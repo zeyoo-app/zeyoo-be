@@ -1,0 +1,17 @@
+# Secrets never go into an image.
+.env
+.env.*
+
+.git
+.github
+.local-assets
+coverage
+dist
+docs
+node_modules
+**/node_modules
+prisma/generated
+test
+uploads
+*.log
+*.tsbuildinfo

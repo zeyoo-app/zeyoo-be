@@ -15,6 +15,7 @@ NestJS application over a single PostgreSQL database. See
 
 - Node.js 22+
 - pnpm (via `corepack enable`)
+- ffmpeg, for Clipping campaigns (the video worker's [`Dockerfile`](./Dockerfile) includes it)
 - PostgreSQL and Redis (locally: `docker compose -f docker/docker-compose.dev.yml up -d`)
 
 ## Getting started
@@ -37,13 +38,21 @@ OpenAPI docs are served at `http://localhost:3000/docs`. The brand-facing Open A
 | Script | Purpose |
 |---|---|
 | `pnpm dev` | Run the API with reload |
-| `pnpm dev:worker` | Run the background worker |
+| `pnpm dev:worker` | Run the video worker (needs ffmpeg) |
 | `pnpm build` | Compile to `dist/` (rewrites path aliases) |
 | `pnpm typecheck` | Type-check without emitting |
 | `pnpm lint` | ESLint (includes module-boundary rule) |
 | `pnpm test` | Unit + DI-graph tests |
 | `pnpm test:e2e` | End-to-end tests against a running Postgres |
 | `pnpm openapi:export` | Write `openapi.json` (client-SDK generation) and `openapi.public.json` (Open API reference) |
+
+## Deployment
+
+Two services run from this repository, with the same settings:
+
+- **API** — `pnpm start`, which also runs the database migrations.
+- **Video worker** — the [`Dockerfile`](./Dockerfile). Clipping campaigns need it. See
+  [`docs/video-worker.md`](./docs/video-worker.md).
 
 ## Module layout
 
